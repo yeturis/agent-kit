@@ -4,7 +4,7 @@ use agent_kit::Catalog;
 fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
-    assert_eq!(catalog.plugins.len(), 10);
+    assert_eq!(catalog.plugins.len(), 11);
     assert_eq!(catalog.contracts.len(), 7);
     assert_eq!(catalog.roadmap.len(), 2);
 }
@@ -51,7 +51,7 @@ fn every_plugin_has_a_consumable_game_plan() {
 
     assert_eq!(
         catalog.plan("ship-safely").unwrap().steps[0].plugin,
-        "agent-task-bound-writes"
+        "agent-delegation"
     );
     assert_eq!(
         catalog.plan("improve-evals").unwrap().steps[0].plugin,
@@ -79,8 +79,8 @@ fn every_plugin_has_a_consumable_game_plan() {
 fn full_catalog_serializes_plugins_guides_and_plans_together() {
     let catalog = Catalog::bundled();
     let value = serde_json::to_value(catalog).unwrap();
-    assert_eq!(value["plugins"].as_array().unwrap().len(), 10);
-    assert_eq!(value["guides"].as_object().unwrap().len(), 10);
+    assert_eq!(value["plugins"].as_array().unwrap().len(), 11);
+    assert_eq!(value["guides"].as_object().unwrap().len(), 11);
     assert!(!value["plans"].as_array().unwrap().is_empty());
 }
 
