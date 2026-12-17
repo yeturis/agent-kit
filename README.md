@@ -37,6 +37,7 @@ Output is JSON for agents and automation. `install` clones explicitly selected p
 | [Agent Run Budget](https://github.com/yeturis/agent-run-budget) | Model switching needs hard per-task cost and latency limits |
 | [Agent Escalation Gate](https://github.com/yeturis/agent-escalation-gate) | A risky action needs a task-specific confidence check |
 | [Agent Proof of Done](https://github.com/yeturis/agent-proof-of-done) | Completion needs independent readback, exact targets, and signed receipts |
+| [Agent Golden Eval](https://github.com/yeturis/agent-golden-eval) | Live traces should become 30-day golden sets with deterministic assertions and correction bundles |
 
 ## Shared contracts
 
@@ -44,7 +45,7 @@ The catalog names the contracts each plugin uses: `tool-effect`, `verification-r
 
 The registry is bundled in the binary and validated in CI. `roadmap` lists ideas being built and their owning plugin before a separate repository exists. New standalone plugins are added to the main catalog when a public repository and stable interface exist. No model or hosted service is required to discover plugins.
 
-The current roadmap includes Agent Golden Eval, the 30-day rolling eval and correction kit.
+Agent Golden Eval is published and installable from the catalog.
 
 ## Cross-plugin flow
 
