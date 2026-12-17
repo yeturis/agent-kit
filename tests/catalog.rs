@@ -6,7 +6,7 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 9);
     assert_eq!(catalog.contracts.len(), 7);
-    assert_eq!(catalog.roadmap.len(), 1);
+    assert_eq!(catalog.roadmap.len(), 2);
 }
 
 #[test]
@@ -30,4 +30,13 @@ fn rejects_duplicate_ids_and_unknown_contracts() {
     let mut catalog = Catalog::bundled();
     catalog.plugins[0].contract = "unknown".into();
     assert!(catalog.validate().is_err());
+}
+
+#[test]
+fn roadmap_can_recommend_a_plugin_that_is_still_in_progress() {
+    let catalog = Catalog::bundled();
+    assert_eq!(
+        catalog.recommend_roadmap("golden eval")[0].plugin,
+        "agent-golden-eval"
+    );
 }

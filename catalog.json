@@ -11,7 +11,8 @@
     {"id":"agent-proof-of-done","name":"Agent Proof of Done","repository":"https://github.com/yeturis/agent-proof-of-done","summary":"Verify exact effects independently, detect partial batches, and sign completion receipts.","tags":["proof","done","verification","readback","mcp","outcome"],"contract":"verification-receipt"}
   ],
   "roadmap": [
-    {"id":"outcome-comparator","name":"Outcome Comparator","status":"published","plugin":"agent-proof-of-done","summary":"Capture expected effects before a tool call and emit correction signals when independent readback differs."}
+    {"id":"outcome-comparator","name":"Outcome Comparator","status":"published","plugin":"agent-proof-of-done","summary":"Capture expected effects before a tool call and emit correction signals when independent readback differs."},
+    {"id":"golden-eval","name":"Agent Golden Eval","status":"in_progress","plugin":"agent-golden-eval","repository":"https://github.com/yeturis/agent-golden-eval","summary":"Rolling 30-day golden evals from live traces, deterministic assertions, correction bundles, and workflow graduation."}
   ],
   "contracts": [
     {"id":"tool-effect","description":"A proposed or observed action: action ID, tool, exact target, and expected fields."},

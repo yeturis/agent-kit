@@ -26,6 +26,8 @@ pub struct RoadmapItem {
     pub status: String,
     pub plugin: String,
     pub summary: String,
+    #[serde(default)]
+    pub repository: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -58,11 +60,32 @@ impl Catalog {
             return Err("duplicate roadmap ID".into());
         }
         for item in &self.roadmap {
-            if !self.plugins.iter().any(|plugin| plugin.id == item.plugin) {
+            if !matches!(
+                item.status.as_str(),
+                "planned" | "in_progress" | "published"
+            ) {
+                return Err(format!("invalid roadmap status for {}", item.id));
+            }
+            if item.status == "published"
+                && !self.plugins.iter().any(|plugin| plugin.id == item.plugin)
+            {
                 return Err(format!(
                     "roadmap {} refers to unknown plugin {}",
                     item.id, item.plugin
                 ));
+            }
+            if item.status != "published" && !item.plugin.starts_with("agent-") {
+                return Err(format!(
+                    "planned roadmap item {} must name an agent plugin",
+                    item.id
+                ));
+            }
+            if item
+                .repository
+                .as_ref()
+                .is_some_and(|url| !url.starts_with("https://github.com/yeturis/"))
+            {
+                return Err(format!("invalid roadmap repository for {}", item.id));
             }
         }
         for plugin in &self.plugins {
@@ -112,5 +135,21 @@ impl Catalog {
             .collect();
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
         scored.into_iter().map(|(_, plugin)| plugin).collect()
+    }
+
+    pub fn recommend_roadmap(&self, query: &str) -> Vec<&RoadmapItem> {
+        let query = query.to_ascii_lowercase();
+        let terms: Vec<_> = query
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|term| !term.is_empty())
+            .collect();
+        self.roadmap
+            .iter()
+            .filter(|item| {
+                let text =
+                    format!("{} {} {}", item.id, item.name, item.summary).to_ascii_lowercase();
+                terms.iter().any(|term| text.contains(*term))
+            })
+            .collect()
     }
 }

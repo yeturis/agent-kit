@@ -34,8 +34,9 @@ fn run() -> Result<(), String> {
         }
         [command] if command == "validate" => print(&serde_json::json!({"valid":true,"plugins":catalog.plugins.len(),"contracts":catalog.contracts.len()})),
         [command, id] if command == "show" => {
-            let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
-            print(plugin)
+            if let Some(plugin) = catalog.find(id) { return print(plugin); }
+            if let Some(item) = catalog.roadmap.iter().find(|item| item.plugin == *id || item.id == *id) { return print(item); }
+            Err(format!("unknown plugin: {id}"))
         }
         [command, id] if command == "install" => {
             let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
@@ -49,7 +50,11 @@ fn run() -> Result<(), String> {
             let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
             install(plugin, &PathBuf::from("plugins").join(id), true)
         }
-        [command, terms @ ..] if command == "recommend" && !terms.is_empty() => print(&catalog.recommend(&terms.join(" "))),
+        [command, terms @ ..] if command == "recommend" && !terms.is_empty() => {
+            let query = terms.join(" ");
+            let plugins = catalog.recommend(&query);
+            if plugins.is_empty() { print(&catalog.recommend_roadmap(&query)) } else { print(&plugins) }
+        }
         _ => Err("usage: agent-kit list | contracts | roadmap | validate | show <id> | install <id> | recommend <need> | flow <config.json>".into()),
     }
 }

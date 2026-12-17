@@ -44,6 +44,8 @@ The catalog names the contracts each plugin uses: `tool-effect`, `verification-r
 
 The registry is bundled in the binary and validated in CI. `roadmap` lists ideas being built and their owning plugin before a separate repository exists. New standalone plugins are added to the main catalog when a public repository and stable interface exist. No model or hosted service is required to discover plugins.
 
+The current roadmap includes Agent Golden Eval, the 30-day rolling eval and correction kit.
+
 ## Cross-plugin flow
 
 `flow` verifies a host-signed Agent Proof of Done report, forwards conclusive outcome labels to Agent Escalation Gate, and admits a replay suite only when proof is confirmed. Configure executable paths explicitly:
