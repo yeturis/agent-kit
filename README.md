@@ -76,6 +76,7 @@ Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, fail
 | [Agent Proof of Done](https://github.com/yeturis/agent-proof-of-done) | Completion needs independent readback, exact targets, and signed receipts |
 | [Agent Golden Eval](https://github.com/yeturis/agent-golden-eval) | Live traces should become 30-day golden sets with deterministic assertions and correction bundles |
 | [Agent Delegation](https://github.com/yeturis/agent-delegation) | A consequential action needs exact task-scoped authority, expiry, revocation, and signed evidence |
+| [Agent Tool Drift](https://github.com/yeturis/agent-tool-drift) | An MCP tool may have changed behavior while its schema and version stayed unchanged |
 
 ## Shared contracts
 
