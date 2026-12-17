@@ -26,6 +26,7 @@
     {"id":"policy-decision","description":"An applicable rule or authorization decision with evidence and scope."},
     {"id":"session","description":"A session record with confirmed observations, tool use, and failure signals."},
     {"id":"run-step","description":"A model choice and its cost/latency reservation for one step."},
-    {"id":"task-state","description":"Explicit task lifecycle, scoped and bounded provisional entries, provenance, and visible eviction or admission decisions."}
+    {"id":"task-state","description":"Explicit task lifecycle, scoped and bounded provisional entries, provenance, and visible eviction or admission decisions."},
+    {"id":"step-outcome","description":"Versioned host-bound prediction, dispatch, independent sensing, deterministic gap, correction decision, and signed receipt references."}
   ]
 }

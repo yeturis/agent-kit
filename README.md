@@ -1,6 +1,6 @@
 # Agent Kit
 
-An agent needs to know which plugin to use when it says "done", when it might escalate a risky action, and when it should stop replaying a changed workflow. Agent Kit is the catalog for those decisions. It does not replace the plugins or make policy decisions itself.
+An agent needs to know which plugin to use when it says "done", when it might escalate a risky action, and when it should stop replaying a changed workflow. Agent Kit is the catalog for those decisions. It does not replace the plugins. Its optional live loop applies explicit host policy and delegates signed proof to Agent Proof of Done.
 
 ```text
 agent-kit list -> discover plugins
@@ -23,6 +23,8 @@ cargo run --locked -- roadmap
 cargo run --locked -- guide agent-proof-of-done
 cargo run --locked -- plan ship-safely
 cargo run --locked -- flow flow.json
+cargo run --locked -- loop --example
+cargo run --locked -- loop --golden-example
 cargo test --locked
 ```
 
@@ -81,7 +83,7 @@ Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, fail
 
 ## Shared contracts
 
-The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, and `task-state`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, `task-state`, and `step-outcome`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
 
 Agent Task State holds provisional, task-local working memory. Agent Experience retains independently confirmed cross-session knowledge. Task State does not automatically promote entries into Experience or infer that a model's claim is authoritative.
 
@@ -99,8 +101,21 @@ Agent Golden Eval is published and installable from the catalog.
 
 `AGENT_PROOF_KEY` must be available to the host and proof binary. The flow never retries a write or feeds unconfirmed outcomes to replay.
 
+## Live step correction
+
+`agent-kit loop` is the optional host-owned controller. It captures a signed prediction, calls a host action adapter, obtains independent sensing, invokes Agent Proof of Done, and returns a next-step decision. It never dispatches a blind write retry or claims `done` without a signed final receipt. The generic SDK is `agent_kit::step`.
+
+```sh
+cargo run --locked -- loop --example
+cargo run --locked -- loop --golden-example
+cargo run --locked -- loop loop-config.json steps.json
+cargo run --locked -- loop --golden loop-config.json steps.json > golden-runs.json
+```
+
+`--example` runs offline with no model or credentials. Its [recorded output](examples/live-loop-output.json) and [native Golden export](examples/live-loop-golden.json) are checked in. `--golden` emits native Agent Golden Eval run JSON; the host can pass it to `agent-golden-eval ingest --input golden-runs.json`. Live use requires `AGENT_PROOF_KEY`, an `agent-proof-of-done` executable, a tool catalog, and host action/sense adapters. The controller does not own a model or silently switch one: `switch_model` is a host decision requiring a host-confirmed reasoning failure and a Run Budget allowance. See [the live loop contract and walkthrough](docs/live-step-correction.md) and [step-outcome JSON Schema](docs/step-outcome.schema.json).
+
 ## Design notes
 
-[Live step correction: from a report card to a nervous system](docs/live-step-correction.md) describes the proposed predict-act-sense-compare-correct loop, the gaps it should catch before they spread, and how live outcomes should feed offline evals. It is a design plan, not a shipped controller.
+[Live step correction: from a report card to a nervous system](docs/live-step-correction.md) describes the predict-act-sense-compare-correct loop, its safety boundaries, and how live outcomes feed offline evals.
 
 [MIT license](LICENSE).

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 pub mod flow;
+pub mod step;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Plugin {

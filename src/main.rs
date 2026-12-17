@@ -21,7 +21,7 @@ fn run() -> Result<(), String> {
     catalog.validate()?;
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
-            println!("agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
+            println!("agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>");
             Ok(())
         }
         [command] if command == "catalog" || command == "manifest" => print(&catalog),
@@ -42,6 +42,28 @@ fn run() -> Result<(), String> {
             let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
             let config = serde_json::from_str(&text).map_err(|error| error.to_string())?;
             print(&agent_kit::flow::run(&config)?)
+        }
+        [command, flag] if command == "loop" && flag == "--example" => {
+            print(&agent_kit::step::example()?)
+        }
+        [command, flag] if command == "loop" && flag == "--golden-example" => {
+            print(&agent_kit::step::golden_runs(&agent_kit::step::example()?, None))
+        }
+        [command, flag, config, steps] if command == "loop" && flag == "--golden" => {
+            let config = std::fs::read_to_string(config).map_err(|error| error.to_string())?;
+            let steps = std::fs::read_to_string(steps).map_err(|error| error.to_string())?;
+            let config: agent_kit::step::LoopConfig = serde_json::from_str(&config).map_err(|error| error.to_string())?;
+            let steps: Vec<agent_kit::step::StepInput> = serde_json::from_str(&steps).map_err(|error| error.to_string())?;
+            let result = agent_kit::step::run(&config, &steps)?;
+            print(&agent_kit::step::golden_runs(&result, config.run_id.as_deref()))
+        }
+        [command, config, steps] if command == "loop" => {
+            let config = std::fs::read_to_string(config).map_err(|error| error.to_string())?;
+            let steps = std::fs::read_to_string(steps).map_err(|error| error.to_string())?;
+            let config = serde_json::from_str(&config).map_err(|error| error.to_string())?;
+            let steps: Vec<agent_kit::step::StepInput> =
+                serde_json::from_str(&steps).map_err(|error| error.to_string())?;
+            print(&agent_kit::step::run(&config, &steps)?)
         }
         [command] if command == "validate" => print(&serde_json::json!({"valid":true,"plugins":catalog.plugins.len(),"contracts":catalog.contracts.len()})),
         [command, id] if command == "show" => {
@@ -66,7 +88,7 @@ fn run() -> Result<(), String> {
             let plugins = catalog.recommend(&query);
             if plugins.is_empty() { print(&catalog.recommend_roadmap(&query)) } else { print(&plugins) }
         }
-        _ => Err("usage: agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> | recommend <need> | flow <config.json>".into()),
+        _ => Err("usage: agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>".into()),
     }
 }
 

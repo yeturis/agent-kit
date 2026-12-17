@@ -1,6 +1,6 @@
 # Live step correction: from a report card to a nervous system
 
-Status: proposed design; not a shipped controller. The host is the proposed owner of the loop. The existing kits provide parts of it, but they do not yet implement this combined runtime.
+Status: implemented as an optional `agent-kit loop` host controller and `agent_kit::step` Rust SDK. The host owns dispatch, sensing, authority, and model selection. The controller does not silently enable every plugin or own a hosted service.
 
 ## Why this matters
 
@@ -9,6 +9,37 @@ Today's evals often grade a finished run. They can tell us that an agent failed,
 The proposed change is **predict, act, sense, compare, correct**. The agent predicts the effect, acts, and an independent checker observes the target. The difference between expected and actual results determines whether the run continues, retries a safe action, switches models, asks a human, or stops. The same records then feed offline evals. A failure is no longer only a score at the end: it is a correction opportunity while the run is still going.
 
 The brain analogy is useful, not a claim about model internals: dopamine is associated with prediction error, and the cerebellum compares predicted and actual results. The engineering requirement is simpler: preserve the prediction outside the model context and compare it with evidence produced independently of that context. An agent's confidence or final message is not an independent sensor.
+
+## Run it
+
+```sh
+agent-kit loop --example
+agent-kit loop --golden-example
+agent-kit loop loop-config.json steps.json
+agent-kit loop --golden loop-config.json steps.json > golden-runs.json
+```
+
+The offline example uses checked-in synthetic events and never emits a signed receipt. It shows a lost shipping write reconciled by idempotency key, a deterministic mismatch corrected and independently re-verified, an unobservable send that blocks `done`, and a read timeout that retries only the read. The native Golden export is accepted by `agent-golden-eval ingest --input golden-runs.json`. The host must set a unique `run_id` when it needs to avoid overwriting prior runs for the same task.
+
+Live configuration:
+
+```json
+{
+  "mode": "live",
+  "proof_binary": "agent-proof-of-done",
+  "catalog": {"tools":[{"name":"update_shipping","kind":"write","observable":true,"inverse":"get_shipping"},{"name":"get_shipping","kind":"read","observable":true}]},
+  "action": {"binary":"host-action-adapter","timeout_ms":5000},
+  "sense": {"binary":"host-read-adapter","timeout_ms":5000},
+  "max_read_attempts":2,
+  "max_retries":0
+}
+```
+
+The host supplies `AGENT_PROOF_KEY` to the controller process; it is never a JSON field. The action adapter receives `task_id`, `action_id`, `tool`, `input`, `kind`, and optional `idempotency_key` as JSON on stdin. It returns `{"outcome":"success"}`, `rejected_before_effect`, `timeout`, `failed`, or `unknown`. The independent sense adapter receives the same binding and returns an observation or `{"observations":[...]}`. It must be separate from the model context and from the action's own response. The controller validates signed pre/post/final Proof of Done receipts. It does not auto-run a correction or a model switch: decisions are returned to the host.
+
+Steps are a JSON array. Each step has `task_id`, `action_id`, `tool`, `expected_input`, and host-captured `actual_input`. The two inputs must match exactly before dispatch. Optional fields include `kind`, `observability`, `idempotency_key`, `semantic`, `correction_available`, `retry_safe`, `attempt`, `terminal_claim`, `injected_gap`, `corrects_action_id`, `reasoning_failure`, `model_switch_allowed`, and `timestamp` (Unix seconds as a string). `reasoning_failure` and `model_switch_allowed` are host-owned facts, not model confidence. The host must reserve the switch through Agent Run Budget before allowing it.
+
+`event_file` appends normalized NDJSON. `event_sink` can send each event to another command. `judge` is optional and runs only for explicitly semantic confirmed effects; `escalation` can forward only conclusive Proof of Done labels. The output hashes expected and actual input and idempotency keys; it does not include raw input values. Host adapters must not put secrets in stderr.
 
 ## The inner loop
 
@@ -71,11 +102,11 @@ The proposed `step-outcome` contract should include prediction and its origin; t
 
 ## Build order
 
-1. Define the versioned step-outcome contract and controller ownership. Establish the trust boundary and tamper tests before enabling judge or model switching.
-2. Build an offline fault-injected walkthrough: a lost shipping write, timeout, independent reconciliation, bounded correction, re-verification, and downstream blocking. Include read, replace, batch, send, ambiguous inverse, and unobservable effects.
-3. Add deterministic comparisons and collect judge disagreements without letting judges control decisions. Then enable calibrated judge routing only where a semantic case cannot be resolved deterministically.
-4. Add risk-aware correction policy and sampling; report cost and latency alongside quality. Send only conclusive outcomes to Escalation Gate.
-5. Feed gap records to Eval Gate and Golden Eval. Add explicit denominators and repeated-run consistency; graduate workflows only after held-out verification with no unresolved gaps.
+1. Implemented: versioned step-outcome contract, host adapters, signed prediction and receipt validation, deterministic correction policy, and explicit unknown/stop behavior.
+2. Implemented: offline lost-write walkthrough, mismatch/re-verification, unobservable send, read timeout, and native Golden export. Batch and ambiguous-inverse safety are inherited from Agent Proof of Done; the controller does not implement a separate verifier.
+3. Implemented: optional semantic judge routing that cannot override deterministic mismatches. Judge disagreements are not automatically calibrated; the host can send them to Agent Eval Gate.
+4. Implemented: conclusive escalation labels and bounded retry/read decisions. Model switching is an explicit host decision; the controller does not own model budgets or sampling.
+5. Implemented: native Golden run export with gaps and false-done signals. Automatic workflow graduation remains owned by Agent Workflow Replay and is not performed by this controller.
 
 Acceptance checks: a passing judge cannot override a deterministic mismatch; a matching tool response without independent sensing cannot produce `done`; an unknown write cannot be blindly resent; a mismatch must be re-verified before downstream propagation; a tampered prediction or receipt fails closed; partial batches cannot pass; an unobservable send remains unconfirmed; replay is rejected after drift or an unresolved gap.
 

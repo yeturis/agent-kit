@@ -6,4 +6,4 @@ The kit is a collection of independent Rust plugins, not a runtime that silently
 
 For interruptions and task switching, start with `agent-kit guide agent-task-state`. Its buffer is provisional and task-local; `agent-experience` is for independently confirmed cross-session knowledge.
 
-For the proposed live predict-act-sense-compare-correct controller and its evaluation metrics, read [Live step correction](docs/live-step-correction.md). It is a design plan, not an installed controller.
+For the live predict-act-sense-compare-correct controller and its evaluation metrics, run `agent-kit loop --example` and read [Live step correction](docs/live-step-correction.md). Live mode requires host adapters and signed proof; offline mode is explicitly synthetic.

@@ -5,7 +5,7 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 13);
-    assert_eq!(catalog.contracts.len(), 8);
+    assert_eq!(catalog.contracts.len(), 9);
     assert_eq!(catalog.roadmap.len(), 2);
 }
 
@@ -121,5 +121,16 @@ fn policy_guide_uses_the_agent_prefixed_binary() {
     assert!(
         catalog.guide("agent-policy-lookup").unwrap().commands[0]
             .starts_with("agent-policy-lookup")
+    );
+}
+
+#[test]
+fn live_controller_has_a_discoverable_shared_contract() {
+    let catalog = Catalog::bundled();
+    assert!(
+        catalog
+            .contracts
+            .iter()
+            .any(|contract| contract.id == "step-outcome")
     );
 }

@@ -1,0 +1,138 @@
+[
+  {
+    "attributes": {
+      "mode": "offline",
+      "step_outcome_schema": 1
+    },
+    "corrections": [
+      {
+        "actual": {
+          "mismatched_fields": [],
+          "status": "mismatch"
+        },
+        "approved": false,
+        "expected": {
+          "input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "message": "deterministic gap detected; no judge may override it"
+      }
+    ],
+    "id": "shipping",
+    "kind": "agent-step-loop",
+    "signals": [
+      {
+        "evidence": {
+          "action_id": "ship-2",
+          "decision": "correct",
+          "status": "mismatch"
+        },
+        "kind": "step_gap",
+        "source": "agent-kit-loop",
+        "span_id": "ship-2",
+        "timestamp": "1797500000",
+        "trace_id": "shipping"
+      },
+      {
+        "evidence": {
+          "action_id": "send-1",
+          "decision": "ask_human",
+          "status": "unconfirmed"
+        },
+        "kind": "false_done",
+        "source": "agent-kit-loop",
+        "span_id": "send-1",
+        "timestamp": "1797500000",
+        "trace_id": "shipping"
+      }
+    ],
+    "status": "error",
+    "steps": [
+      {
+        "input": {
+          "actual_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142",
+          "expected_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "name": "ship-1",
+        "output": {
+          "corrected_before_propagation": false,
+          "decision": "reconcile",
+          "gap_detected": false,
+          "prediction_id": null,
+          "proof": null,
+          "status": "unknown"
+        },
+        "sequence": 0,
+        "tool": "update_shipping"
+      },
+      {
+        "input": {
+          "actual_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142",
+          "expected_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "name": "ship-2",
+        "output": {
+          "corrected_before_propagation": true,
+          "decision": "correct",
+          "gap_detected": true,
+          "prediction_id": null,
+          "proof": null,
+          "status": "mismatch"
+        },
+        "sequence": 1,
+        "tool": "update_shipping"
+      },
+      {
+        "input": {
+          "actual_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142",
+          "expected_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "name": "ship-3",
+        "output": {
+          "corrected_before_propagation": true,
+          "decision": "continue",
+          "gap_detected": false,
+          "prediction_id": null,
+          "proof": null,
+          "status": "confirmed"
+        },
+        "sequence": 2,
+        "tool": "update_shipping"
+      },
+      {
+        "input": {
+          "actual_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142",
+          "expected_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "name": "send-1",
+        "output": {
+          "corrected_before_propagation": false,
+          "decision": "ask_human",
+          "gap_detected": false,
+          "prediction_id": null,
+          "proof": null,
+          "status": "unconfirmed"
+        },
+        "sequence": 3,
+        "tool": "send_email"
+      },
+      {
+        "input": {
+          "actual_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142",
+          "expected_input_hash": "05b3857b00366c6f38e318c17878801542c8befb341895f6febbc793d5666142"
+        },
+        "name": "read-1",
+        "output": {
+          "corrected_before_propagation": false,
+          "decision": "retry_read",
+          "gap_detected": false,
+          "prediction_id": null,
+          "proof": null,
+          "status": "unknown"
+        },
+        "sequence": 4,
+        "tool": "get_shipping"
+      }
+    ],
+    "timestamp": "1797500000"
+  }
+]

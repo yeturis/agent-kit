@@ -12,3 +12,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo run --locked -- loop --example > target/live-loop-output.json
+      - run: diff -u examples/live-loop-output.json target/live-loop-output.json
+      - run: cargo run --locked -- loop --golden-example > target/live-loop-golden.json
+      - run: diff -u examples/live-loop-golden.json target/live-loop-golden.json
