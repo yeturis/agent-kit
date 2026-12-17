@@ -1,0 +1,32 @@
+use agent_kit::Catalog;
+
+#[test]
+fn bundled_catalog_is_valid_and_names_every_public_kit() {
+    let catalog = Catalog::bundled();
+    catalog.validate().unwrap();
+    assert_eq!(catalog.plugins.len(), 9);
+    assert_eq!(catalog.contracts.len(), 7);
+}
+
+#[test]
+fn recommends_the_right_plugin_without_hardcoding_a_query() {
+    let catalog = Catalog::bundled();
+    assert_eq!(
+        catalog.recommend("proof done verification")[0].id,
+        "agent-proof-of-done"
+    );
+    assert_eq!(
+        catalog.recommend("confidence escalation risk")[0].id,
+        "agent-escalation-gate"
+    );
+}
+
+#[test]
+fn rejects_duplicate_ids_and_unknown_contracts() {
+    let mut catalog = Catalog::bundled();
+    catalog.plugins.push(catalog.plugins[0].clone());
+    assert!(catalog.validate().is_err());
+    let mut catalog = Catalog::bundled();
+    catalog.plugins[0].contract = "unknown".into();
+    assert!(catalog.validate().is_err());
+}

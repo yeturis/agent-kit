@@ -1,0 +1,45 @@
+# Agent Kit
+
+An agent needs to know which plugin to use when it says "done", when it might escalate a risky action, and when it should stop replaying a changed workflow. Agent Kit is the catalog for those decisions. It does not replace the plugins or make policy decisions itself.
+
+```text
+agent-kit list -> discover plugins
+agent-kit recommend "proof done" -> choose a plugin
+agent-kit install agent-proof-of-done --into plugins/agent-proof-of-done
+```
+
+## Rust CLI
+
+```sh
+cargo run --locked -- list
+cargo run --locked -- show agent-proof-of-done
+cargo run --locked -- recommend "confidence escalation"
+cargo run --locked -- install agent-proof-of-done --dry-run
+cargo run --locked -- install agent-proof-of-done --into plugins/agent-proof-of-done
+cargo run --locked -- contracts
+cargo test --locked
+```
+
+Output is JSON for agents and automation. `install` clones explicitly selected plugins; it does not fetch anything during `list`, `show`, or `recommend`. The destination must not already exist.
+
+## Plugins
+
+| Plugin | Use it when |
+|---|---|
+| [Agent Audit](https://github.com/yeturis/agent-audit) | An MCP write needs fresh evidence and an audit decision |
+| [Agent Policy Lookup](https://github.com/yeturis/agent-policy-lookup) | Business rules conflict across authority, scope, or time |
+| [Agent Workflow Replay](https://github.com/yeturis/agent-workflow-replay) | A recurring workflow should replay without a planner and stop on contract drift |
+| [Agent Eval Gate](https://github.com/yeturis/agent-eval-gate) | Every change needs deterministic trajectory and data assertions |
+| [Agent Experience](https://github.com/yeturis/agent-experience) | Sessions should retain confirmed notes and prune tools reversibly |
+| [Agent Task-Bound Writes](https://github.com/yeturis/agent-task-bound-writes) | A proposed MCP write must match an exact task binding |
+| [Agent Run Budget](https://github.com/yeturis/agent-run-budget) | Model switching needs hard per-task cost and latency limits |
+| [Agent Escalation Gate](https://github.com/yeturis/agent-escalation-gate) | A risky action needs a task-specific confidence check |
+| [Agent Proof of Done](https://github.com/yeturis/agent-proof-of-done) | Completion needs independent readback, exact targets, and signed receipts |
+
+## Shared contracts
+
+The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, and `run-step`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. The next integration is an outcome comparator in Agent Proof of Done: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+
+The registry is bundled in the binary and validated in CI. New plugin ideas are added to the catalog only when a public repository and a stable interface exist. No model or hosted service is required to discover plugins.
+
+[MIT license](LICENSE).

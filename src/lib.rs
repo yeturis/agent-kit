@@ -1,0 +1,92 @@
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Plugin {
+    pub id: String,
+    pub name: String,
+    pub repository: String,
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub contract: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Contract {
+    pub id: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Catalog {
+    pub plugins: Vec<Plugin>,
+    pub contracts: Vec<Contract>,
+}
+
+impl Catalog {
+    pub fn bundled() -> Self {
+        serde_json::from_str(include_str!("../catalog.json"))
+            .expect("bundled agent catalog is valid")
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        let mut urls = BTreeSet::new();
+        let contracts: BTreeSet<_> = self
+            .contracts
+            .iter()
+            .map(|contract| contract.id.as_str())
+            .collect();
+        if contracts.len() != self.contracts.len() {
+            return Err("duplicate contract ID".into());
+        }
+        for plugin in &self.plugins {
+            if !plugin.id.starts_with("agent-")
+                || plugin.id.trim() != plugin.id
+                || !ids.insert(&plugin.id)
+            {
+                return Err(format!("invalid or duplicate plugin ID: {}", plugin.id));
+            }
+            if !plugin.repository.starts_with("https://github.com/yeturis/")
+                || !urls.insert(&plugin.repository)
+            {
+                return Err(format!(
+                    "invalid or duplicate repository: {}",
+                    plugin.repository
+                ));
+            }
+            if plugin.tags.is_empty() || !contracts.contains(plugin.contract.as_str()) {
+                return Err(format!(
+                    "plugin {} has no tags or unknown contract",
+                    plugin.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Plugin> {
+        self.plugins.iter().find(|plugin| plugin.id == id)
+    }
+
+    pub fn recommend(&self, query: &str) -> Vec<&Plugin> {
+        let query = query.to_ascii_lowercase();
+        let terms: Vec<_> = query
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|term| !term.is_empty())
+            .collect();
+        let mut scored: Vec<_> = self
+            .plugins
+            .iter()
+            .filter_map(|plugin| {
+                let text = format!("{} {} {}", plugin.id, plugin.summary, plugin.tags.join(" "))
+                    .to_ascii_lowercase();
+                let score = terms.iter().filter(|term| text.contains(**term)).count();
+                (score > 0).then_some((score, plugin))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+        scored.into_iter().map(|(_, plugin)| plugin).collect()
+    }
+}

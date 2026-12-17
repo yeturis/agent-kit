@@ -1,0 +1,22 @@
+{
+  "plugins": [
+    {"id":"agent-audit","name":"Agent Audit","repository":"https://github.com/yeturis/agent-audit","summary":"Verify evidence freshness, exact target and revision before an MCP write.","tags":["audit","evidence","write","governance","mcp"],"contract":"policy-decision"},
+    {"id":"agent-policy-lookup","name":"Agent Policy Lookup","repository":"https://github.com/yeturis/agent-policy-lookup","summary":"Resolve applicable business rules by authority, scope, and date.","tags":["policy","rules","authority","scope","temporal"],"contract":"policy-decision"},
+    {"id":"agent-workflow-replay","name":"Agent Workflow Replay","repository":"https://github.com/yeturis/agent-workflow-replay","summary":"Replay held-out-verified tool trajectories and stop before contract drift.","tags":["workflow","replay","trajectory","mcp","drift"],"contract":"trace"},
+    {"id":"agent-eval-gate","name":"Agent Eval Gate","repository":"https://github.com/yeturis/agent-eval-gate","summary":"Run deterministic trajectory and data assertions; route semantic cases to a calibrated judge.","tags":["eval","evaluation","testing","judge","ci"],"contract":"trace"},
+    {"id":"agent-experience","name":"Agent Experience","repository":"https://github.com/yeturis/agent-experience","summary":"Learn confirmed notes across sessions, prune unused tools reversibly, and detect failure loops.","tags":["memory","learning","experience","tool-pruning","sessions"],"contract":"session"},
+    {"id":"agent-task-bound-writes","name":"Agent Task-Bound Writes","repository":"https://github.com/yeturis/agent-task-bound-writes","summary":"Bind a proposed MCP write to an exact task, tool, target, action, and intent.","tags":["intent","task","write","mcp","governance"],"contract":"tool-effect"},
+    {"id":"agent-run-budget","name":"Agent Run Budget","repository":"https://github.com/yeturis/agent-run-budget","summary":"Switch models step by step under hard cost, latency, and step budgets.","tags":["budget","cost","latency","model-routing","uncertainty"],"contract":"run-step"},
+    {"id":"agent-escalation-gate","name":"Agent Escalation Gate","repository":"https://github.com/yeturis/agent-escalation-gate","summary":"Calibrate task-specific confidence from external labels and pause risky tool calls.","tags":["escalation","confidence","calibration","risk","pre-tool"],"contract":"outcome-label"},
+    {"id":"agent-proof-of-done","name":"Agent Proof of Done","repository":"https://github.com/yeturis/agent-proof-of-done","summary":"Verify exact effects independently, detect partial batches, and sign completion receipts.","tags":["proof","done","verification","readback","mcp","outcome"],"contract":"verification-receipt"}
+  ],
+  "contracts": [
+    {"id":"tool-effect","description":"A proposed or observed action: action ID, tool, exact target, and expected fields."},
+    {"id":"verification-receipt","description":"Independent result for an action: confirmed, mismatch, absent, unconfirmed, or unknown."},
+    {"id":"outcome-label","description":"External correct/incorrect label keyed by task type and confidence."},
+    {"id":"trace","description":"Ordered tool calls and results, used for deterministic evals and held-out replay."},
+    {"id":"policy-decision","description":"An applicable rule or authorization decision with evidence and scope."},
+    {"id":"session","description":"A session record with confirmed observations, tool use, and failure signals."},
+    {"id":"run-step","description":"A model choice and its cost/latency reservation for one step."}
+  ]
+}

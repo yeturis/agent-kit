@@ -1,0 +1,89 @@
+use std::{
+    env,
+    path::PathBuf,
+    process::{Command, ExitCode},
+};
+
+use agent_kit::Catalog;
+use serde::Serialize;
+
+fn print(value: &impl Serialize) -> Result<(), String> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let catalog = Catalog::bundled();
+    catalog.validate()?;
+    match args.as_slice() {
+        [command] if command == "--help" || command == "help" => {
+            println!("agent-kit list | contracts | validate | show <id> | install <id> [--into <path>|--dry-run] | recommend <need>");
+            Ok(())
+        }
+        [command] if command == "list" => print(&catalog.plugins),
+        [command] if command == "contracts" => print(&catalog.contracts),
+        [command] if command == "validate" => print(&serde_json::json!({"valid":true,"plugins":catalog.plugins.len(),"contracts":catalog.contracts.len()})),
+        [command, id] if command == "show" => {
+            let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
+            print(plugin)
+        }
+        [command, id] if command == "install" => {
+            let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
+            install(plugin, &PathBuf::from("plugins").join(id), false)
+        }
+        [command, id, flag, path] if command == "install" && flag == "--into" => {
+            let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
+            install(plugin, &PathBuf::from(path), false)
+        }
+        [command, id, flag] if command == "install" && flag == "--dry-run" => {
+            let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
+            install(plugin, &PathBuf::from("plugins").join(id), true)
+        }
+        [command, terms @ ..] if command == "recommend" && !terms.is_empty() => print(&catalog.recommend(&terms.join(" "))),
+        _ => Err("usage: agent-kit list | contracts | validate | show <id> | install <id> | recommend <need>".into()),
+    }
+}
+
+fn install(
+    plugin: &agent_kit::Plugin,
+    path: &std::path::Path,
+    dry_run: bool,
+) -> Result<(), String> {
+    if path.exists() {
+        return Err(format!("destination already exists: {}", path.display()));
+    }
+    if dry_run {
+        return print(
+            &serde_json::json!({"plugin":plugin.id,"command":format!("git clone --depth 1 {} {}",plugin.repository,path.display())}),
+        );
+    }
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let status = Command::new("git")
+        .args(["clone", "--depth", "1", &plugin.repository])
+        .arg(path)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err(format!("git clone failed: {status}"));
+    }
+    print(&serde_json::json!({"plugin":plugin.id,"path":path,"status":"installed"}))
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::from(1)
+        }
+    }
+}
