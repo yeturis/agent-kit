@@ -26,6 +26,31 @@ cargo test --locked
 
 Output is JSON for agents and automation. `install` clones explicitly selected plugins; it does not fetch anything during `list`, `show`, or `recommend`. The destination must not already exist.
 
+## Connect an agent to Golden Eval
+
+From a shell with Rust and Git installed:
+
+```powershell
+git clone https://github.com/yeturis/agent-kit
+cd agent-kit
+cargo run --locked -- guide agent-golden-eval
+cargo run --locked -- install agent-golden-eval --into plugins/agent-golden-eval
+cd plugins/agent-golden-eval
+cargo build --release
+.\target\release\agent-golden-eval.exe init --agent-id my-agent
+.\target\release\agent-golden-eval.exe serve
+```
+
+From the plugin directory in another terminal, check the collector with `.\target\release\agent-golden-eval.exe health`. Configure the agent's standard OpenTelemetry exporter:
+
+```powershell
+$env:OTEL_SERVICE_NAME = "my-agent"
+$env:OTEL_EXPORTER_OTLP_PROTOCOL = "http/json"
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318"
+```
+
+This connects an agent that already emits OpenTelemetry traces. It does not auto-install a native Copilot plugin or configure a hosted service. The agent host must have shell access to run the CLI, and its exporter must be configured to send traces. Hosted judges and embedding providers are optional; local deterministic evaluation needs neither.
+
 ## Agent game plans
 
 Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `ship-safely`, `improve-evals`, or `control-cost`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
