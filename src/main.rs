@@ -21,12 +21,22 @@ fn run() -> Result<(), String> {
     catalog.validate()?;
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
-            println!("agent-kit list | contracts | roadmap | validate | show <id> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
+            println!("agent-kit list | contracts | roadmap | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
             Ok(())
         }
         [command] if command == "list" => print(&catalog.plugins),
         [command] if command == "contracts" => print(&catalog.contracts),
         [command] if command == "roadmap" => print(&catalog.roadmap),
+        [command] if command == "guides" => print(&catalog.guides),
+        [command] if command == "plans" => print(&catalog.plans),
+        [command, id] if command == "guide" => {
+            let guide = catalog.guide(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
+            print(guide)
+        }
+        [command, goal] if command == "plan" => {
+            let plan = catalog.plan(goal).ok_or_else(|| format!("unknown goal: {goal}"))?;
+            print(plan)
+        }
         [command, path] if command == "flow" => {
             let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
             let config = serde_json::from_str(&text).map_err(|error| error.to_string())?;

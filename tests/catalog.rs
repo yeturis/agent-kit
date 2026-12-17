@@ -39,3 +39,21 @@ fn roadmap_can_recommend_a_registered_plugin() {
     assert_eq!(item.plugin, "agent-golden-eval");
     assert_eq!(item.status, "published");
 }
+
+#[test]
+fn every_plugin_has_a_consumable_game_plan() {
+    let catalog = Catalog::bundled();
+    for plugin in &catalog.plugins {
+        let guide = catalog.guide(&plugin.id).unwrap();
+        assert!(!guide.objective.is_empty());
+        assert!(!guide.commands.is_empty());
+    }
+    assert_eq!(
+        catalog.plan("ship-safely").unwrap().steps[0].plugin,
+        "agent-task-bound-writes"
+    );
+    assert_eq!(
+        catalog.plan("improve-evals").unwrap().steps[0].plugin,
+        "agent-golden-eval"
+    );
+}

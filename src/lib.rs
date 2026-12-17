@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 pub mod flow;
@@ -31,17 +31,51 @@ pub struct RoadmapItem {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct GamePlan {
+    pub objective: String,
+    pub when_to_use: String,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub failure_behavior: String,
+    pub prerequisites: Vec<String>,
+    pub next: Vec<String>,
+    pub commands: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PlanStep {
+    pub plugin: String,
+    pub action: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Plan {
+    pub id: String,
+    pub goal: String,
+    pub steps: Vec<PlanStep>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Catalog {
     pub plugins: Vec<Plugin>,
     pub contracts: Vec<Contract>,
     #[serde(default)]
     pub roadmap: Vec<RoadmapItem>,
+    #[serde(default)]
+    pub guides: BTreeMap<String, GamePlan>,
+    #[serde(default)]
+    pub plans: Vec<Plan>,
 }
 
 impl Catalog {
     pub fn bundled() -> Self {
-        serde_json::from_str(include_str!("../catalog.json"))
-            .expect("bundled agent catalog is valid")
+        let mut catalog: Self = serde_json::from_str(include_str!("../catalog.json"))
+            .expect("bundled agent catalog is valid");
+        let guides: serde_json::Value = serde_json::from_str(include_str!("../gameplans.json"))
+            .expect("bundled agent game plans are valid");
+        catalog.guides = serde_json::from_value(guides["guides"].clone()).expect("valid guides");
+        catalog.plans = serde_json::from_value(guides["plans"].clone()).expect("valid plans");
+        catalog
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -109,12 +143,53 @@ impl Catalog {
                     plugin.id
                 ));
             }
+            let guide = self
+                .guides
+                .get(&plugin.id)
+                .ok_or_else(|| format!("missing game plan for {}", plugin.id))?;
+            if guide.objective.is_empty()
+                || guide.when_to_use.is_empty()
+                || guide.inputs.is_empty()
+                || guide.outputs.is_empty()
+                || guide.failure_behavior.is_empty()
+                || guide.commands.is_empty()
+            {
+                return Err(format!("incomplete game plan for {}", plugin.id));
+            }
+        }
+        let mut plan_ids = BTreeSet::new();
+        for plan in &self.plans {
+            if !plan_ids.insert(&plan.id)
+                || plan.steps.is_empty()
+                || plan.steps.iter().any(|step| !ids.contains(&step.plugin))
+            {
+                return Err(format!("invalid plan {}", plan.id));
+            }
+        }
+        for (plugin, guide) in &self.guides {
+            if guide.next.iter().any(|next| !ids.contains(next)) {
+                return Err(format!("invalid next plugin for {plugin}"));
+            }
         }
         Ok(())
     }
 
     pub fn find(&self, id: &str) -> Option<&Plugin> {
         self.plugins.iter().find(|plugin| plugin.id == id)
+    }
+
+    pub fn guide(&self, id: &str) -> Option<&GamePlan> {
+        self.guides.get(id)
+    }
+
+    pub fn plan(&self, goal: &str) -> Option<&Plan> {
+        self.plans.iter().find(|plan| {
+            plan.id == goal
+                || plan
+                    .goal
+                    .to_ascii_lowercase()
+                    .contains(&goal.to_ascii_lowercase())
+        })
     }
 
     pub fn recommend(&self, query: &str) -> Vec<&Plugin> {

@@ -18,11 +18,17 @@ cargo run --locked -- install agent-proof-of-done --dry-run
 cargo run --locked -- install agent-proof-of-done --into plugins/agent-proof-of-done
 cargo run --locked -- contracts
 cargo run --locked -- roadmap
+cargo run --locked -- guide agent-proof-of-done
+cargo run --locked -- plan ship-safely
 cargo run --locked -- flow flow.json
 cargo test --locked
 ```
 
 Output is JSON for agents and automation. `install` clones explicitly selected plugins; it does not fetch anything during `list`, `show`, or `recommend`. The destination must not already exist.
+
+## Agent game plans
+
+Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `ship-safely`, `improve-evals`, or `control-cost`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
 
 ## Plugins
 

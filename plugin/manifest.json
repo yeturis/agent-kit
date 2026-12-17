@@ -1,0 +1,8 @@
+{
+  "name": "agent-kit",
+  "version": "0.1.0",
+  "description": "Discover agent plugins and their objectives, contracts, and ordered game plans.",
+  "commands": ["list", "show", "guide", "plan", "recommend", "install", "flow"],
+  "entrypoint": "agent-kit",
+  "network": false
+}
