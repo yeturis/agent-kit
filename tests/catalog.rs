@@ -56,4 +56,20 @@ fn every_plugin_has_a_consumable_game_plan() {
         catalog.plan("improve-evals").unwrap().steps[0].plugin,
         "agent-golden-eval"
     );
+    assert!(
+        catalog
+            .guide("agent-golden-eval")
+            .unwrap()
+            .commands
+            .iter()
+            .any(|command| command.contains("init"))
+    );
+    assert!(
+        catalog
+            .guide("agent-golden-eval")
+            .unwrap()
+            .commands
+            .iter()
+            .any(|command| command.contains("health"))
+    );
 }
