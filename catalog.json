@@ -11,7 +11,8 @@
     {"id":"agent-proof-of-done","name":"Agent Proof of Done","repository":"https://github.com/yeturis/agent-proof-of-done","summary":"Verify exact effects independently, detect partial batches, and sign completion receipts.","tags":["proof","done","verification","readback","mcp","outcome"],"contract":"verification-receipt"},
     {"id":"agent-golden-eval","name":"Agent Golden Eval","repository":"https://github.com/yeturis/agent-golden-eval","summary":"Build 30-day golden evals from live traces, deterministic assertions, correction bundles, and graduation.","tags":["agent-evals","opentelemetry","golden-set","ci","rust"],"contract":"trace"},
     {"id":"agent-delegation","name":"Agent Delegation","repository":"https://github.com/yeturis/agent-delegation","summary":"Bind task-scoped authority to exact tool arguments with expiry, revocation, and signed evidence.","tags":["delegation","authorization","agent-governance","mcp","rust"],"contract":"tool-effect"},
-    {"id":"agent-tool-drift","name":"Agent Tool Drift","repository":"https://github.com/yeturis/agent-tool-drift","summary":"Probe MCP tool behavior under unchanged schemas and abstain on noisy or unsafe evidence.","tags":["tool-drift","mcp","agent-tools","observability","rust"],"contract":"trace"}
+    {"id":"agent-tool-drift","name":"Agent Tool Drift","repository":"https://github.com/yeturis/agent-tool-drift","summary":"Probe MCP tool behavior under unchanged schemas and abstain on noisy or unsafe evidence.","tags":["tool-drift","mcp","agent-tools","observability","rust"],"contract":"trace"},
+    {"id":"agent-task-state","name":"Agent Task State","repository":"https://github.com/yeturis/agent-task-state","summary":"Keep bounded, task-local working memory and explicit switching state with provenance and inspection.","tags":["task-state","working-memory","task-switching","context","provenance","interruption","rust"],"contract":"task-state"}
   ],
   "roadmap": [
     {"id":"outcome-comparator","name":"Outcome Comparator","status":"published","plugin":"agent-proof-of-done","summary":"Capture expected effects before a tool call and emit correction signals when independent readback differs."},
@@ -24,6 +25,7 @@
     {"id":"trace","description":"Ordered tool calls and results, used for deterministic evals and held-out replay."},
     {"id":"policy-decision","description":"An applicable rule or authorization decision with evidence and scope."},
     {"id":"session","description":"A session record with confirmed observations, tool use, and failure signals."},
-    {"id":"run-step","description":"A model choice and its cost/latency reservation for one step."}
+    {"id":"run-step","description":"A model choice and its cost/latency reservation for one step."},
+    {"id":"task-state","description":"Explicit task lifecycle, scoped and bounded provisional entries, provenance, and visible eviction or admission decisions."}
   ]
 }

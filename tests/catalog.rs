@@ -4,8 +4,8 @@ use agent_kit::Catalog;
 fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
-    assert_eq!(catalog.plugins.len(), 12);
-    assert_eq!(catalog.contracts.len(), 7);
+    assert_eq!(catalog.plugins.len(), 13);
+    assert_eq!(catalog.contracts.len(), 8);
     assert_eq!(catalog.roadmap.len(), 2);
 }
 
@@ -79,9 +79,33 @@ fn every_plugin_has_a_consumable_game_plan() {
 fn full_catalog_serializes_plugins_guides_and_plans_together() {
     let catalog = Catalog::bundled();
     let value = serde_json::to_value(catalog).unwrap();
-    assert_eq!(value["plugins"].as_array().unwrap().len(), 12);
-    assert_eq!(value["guides"].as_object().unwrap().len(), 12);
+    assert_eq!(value["plugins"].as_array().unwrap().len(), 13);
+    assert_eq!(value["guides"].as_object().unwrap().len(), 13);
     assert!(!value["plans"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn task_state_is_distinct_from_confirmed_session_experience() {
+    let catalog = Catalog::bundled();
+    assert_eq!(
+        catalog.find("agent-task-state").unwrap().contract,
+        "task-state"
+    );
+    assert_eq!(
+        catalog.find("agent-experience").unwrap().contract,
+        "session"
+    );
+    assert_eq!(
+        catalog.plan("manage-task-state").unwrap().steps[0].plugin,
+        "agent-task-state"
+    );
+    assert!(
+        catalog
+            .guide("agent-task-state")
+            .unwrap()
+            .failure_behavior
+            .contains("never promote")
+    );
 }
 
 #[test]

@@ -30,7 +30,7 @@ Output is JSON for agents and automation. `install` clones explicitly selected p
 
 ## Discover every plugin
 
-All ten plugins are listed below and in the machine-readable [catalog.json](catalog.json). Each plugin's objective, inputs, outputs, failure behavior, and next steps are in [gameplans.json](gameplans.json). An agent can run `agent-kit catalog` once to retrieve the complete registry, or `agent-kit list` followed by `agent-kit guide <plugin>`. The root [AGENTS.md](AGENTS.md) gives agents the same entry point.
+All public plugins are listed below and in the machine-readable [catalog.json](catalog.json). Each plugin's objective, inputs, outputs, failure behavior, and next steps are in [gameplans.json](gameplans.json). An agent can run `agent-kit catalog` once to retrieve the complete registry, or `agent-kit list` followed by `agent-kit guide <plugin>`. The root [AGENTS.md](AGENTS.md) gives agents the same entry point.
 
 ## Connect an agent to Golden Eval
 
@@ -59,7 +59,7 @@ This connects an agent that already emits OpenTelemetry traces. It does not auto
 
 ## Agent game plans
 
-Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `ship-safely`, `improve-evals`, or `control-cost`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
+Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `ship-safely`, `improve-evals`, `control-cost`, or `manage-task-state`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
 
 ## Plugins
 
@@ -77,10 +77,13 @@ Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, fail
 | [Agent Golden Eval](https://github.com/yeturis/agent-golden-eval) | Live traces should become 30-day golden sets with deterministic assertions and correction bundles |
 | [Agent Delegation](https://github.com/yeturis/agent-delegation) | A consequential action needs exact task-scoped authority, expiry, revocation, and signed evidence |
 | [Agent Tool Drift](https://github.com/yeturis/agent-tool-drift) | An MCP tool may have changed behavior while its schema and version stayed unchanged |
+| [Agent Task State](https://github.com/yeturis/agent-task-state) | An agent must switch tasks or recover from interruption without stale, unbounded context |
 
 ## Shared contracts
 
-The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, and `run-step`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, and `task-state`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+
+Agent Task State holds provisional, task-local working memory. Agent Experience retains independently confirmed cross-session knowledge. Task State does not automatically promote entries into Experience or infer that a model's claim is authoritative.
 
 The registry is bundled in the binary and validated in CI. `roadmap` lists ideas being built and their owning plugin before a separate repository exists. New standalone plugins are added to the main catalog when a public repository and stable interface exist. No model or hosted service is required to discover plugins.
 
@@ -95,5 +98,9 @@ Agent Golden Eval is published and installable from the catalog.
 ```
 
 `AGENT_PROOF_KEY` must be available to the host and proof binary. The flow never retries a write or feeds unconfirmed outcomes to replay.
+
+## Design notes
+
+[Live step correction: from a report card to a nervous system](docs/live-step-correction.md) describes the proposed predict-act-sense-compare-correct loop, the gaps it should catch before they spread, and how live outcomes should feed offline evals. It is a design plan, not a shipped controller.
 
 [MIT license](LICENSE).
