@@ -33,10 +33,9 @@ fn rejects_duplicate_ids_and_unknown_contracts() {
 }
 
 #[test]
-fn roadmap_can_recommend_a_plugin_that_is_still_in_progress() {
+fn roadmap_can_recommend_a_registered_plugin() {
     let catalog = Catalog::bundled();
-    assert_eq!(
-        catalog.recommend_roadmap("golden eval")[0].plugin,
-        "agent-golden-eval"
-    );
+    let item = catalog.recommend_roadmap("golden eval")[0];
+    assert_eq!(item.plugin, "agent-golden-eval");
+    assert_eq!(item.status, "published");
 }
