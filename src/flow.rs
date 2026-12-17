@@ -1,0 +1,128 @@
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Deserialize)]
+pub struct FlowConfig {
+    pub proof_binary: PathBuf,
+    pub report: PathBuf,
+    pub escalation: Option<Escalation>,
+    pub replay: Option<Replay>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Escalation {
+    pub binary: PathBuf,
+    pub state: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Replay {
+    pub binary: PathBuf,
+    pub suite: PathBuf,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FlowResult {
+    pub proof_status: String,
+    pub escalation_recorded: bool,
+    pub replay_verified: bool,
+    pub replay_skipped: bool,
+}
+
+pub fn run(config: &FlowConfig) -> Result<FlowResult, String> {
+    let text = fs::read_to_string(&config.report).map_err(|error| error.to_string())?;
+    let report: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let status = report
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or("proof report missing status")?
+        .to_owned();
+    let proof = json!({"reports":[{"name":"action","report":report}]});
+    execute(&config.proof_binary, &["final-hook"], Some(&proof))?;
+    let mut result = FlowResult {
+        proof_status: status.clone(),
+        escalation_recorded: false,
+        replay_verified: false,
+        replay_skipped: false,
+    };
+    if let (Some(escalation), Some(label)) = (&config.escalation, report.get("escalation")) {
+        if !label.is_null() {
+            execute(
+                &escalation.binary,
+                &[
+                    "record",
+                    "--state",
+                    escalation
+                        .state
+                        .to_str()
+                        .ok_or("invalid escalation state path")?,
+                ],
+                Some(label),
+            )?;
+            result.escalation_recorded = true;
+        }
+    }
+    if let Some(replay) = &config.replay {
+        if status == "confirmed" {
+            execute(
+                &replay.binary,
+                &[
+                    "verify",
+                    replay.suite.to_str().ok_or("invalid replay suite path")?,
+                ],
+                None,
+            )?;
+            result.replay_verified = true;
+        } else {
+            result.replay_skipped = true;
+        }
+    }
+    Ok(result)
+}
+
+fn execute(
+    binary: &std::path::Path,
+    args: &[&str],
+    input: Option<&Value>,
+) -> Result<Value, String> {
+    let mut command = Command::new(binary);
+    command
+        .args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot start {}: {error}", binary.display()))?;
+    if let Some(input) = input {
+        let mut stdin = child.stdin.take().ok_or("child stdin unavailable")?;
+        serde_json::to_writer(&mut stdin, input).map_err(|error| error.to_string())?;
+        stdin.flush().map_err(|error| error.to_string())?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "{} failed: {}",
+            binary.display(),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    if output.stdout.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("{} returned invalid JSON: {error}", binary.display()))
+}

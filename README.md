@@ -18,6 +18,7 @@ cargo run --locked -- install agent-proof-of-done --dry-run
 cargo run --locked -- install agent-proof-of-done --into plugins/agent-proof-of-done
 cargo run --locked -- contracts
 cargo run --locked -- roadmap
+cargo run --locked -- flow flow.json
 cargo test --locked
 ```
 
@@ -42,5 +43,15 @@ Output is JSON for agents and automation. `install` clones explicitly selected p
 The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, and `run-step`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
 
 The registry is bundled in the binary and validated in CI. `roadmap` lists ideas being built and their owning plugin before a separate repository exists. New standalone plugins are added to the main catalog when a public repository and stable interface exist. No model or hosted service is required to discover plugins.
+
+## Cross-plugin flow
+
+`flow` verifies a host-signed Agent Proof of Done report, forwards conclusive outcome labels to Agent Escalation Gate, and admits a replay suite only when proof is confirmed. Configure executable paths explicitly:
+
+```json
+{"proof_binary":"agent-proof-of-done","report":"proof.json","escalation":{"binary":"agent-escalation-gate","state":"escalation.json"},"replay":{"binary":"agent-workflow-replay","suite":"suite.json"}}
+```
+
+`AGENT_PROOF_KEY` must be available to the host and proof binary. The flow never retries a write or feeds unconfirmed outcomes to replay.
 
 [MIT license](LICENSE).

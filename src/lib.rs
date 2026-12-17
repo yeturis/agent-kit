@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+pub mod flow;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Plugin {

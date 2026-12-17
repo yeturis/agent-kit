@@ -21,12 +21,17 @@ fn run() -> Result<(), String> {
     catalog.validate()?;
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
-            println!("agent-kit list | contracts | validate | show <id> | install <id> [--into <path>|--dry-run] | recommend <need>");
+            println!("agent-kit list | contracts | roadmap | validate | show <id> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
             Ok(())
         }
         [command] if command == "list" => print(&catalog.plugins),
         [command] if command == "contracts" => print(&catalog.contracts),
         [command] if command == "roadmap" => print(&catalog.roadmap),
+        [command, path] if command == "flow" => {
+            let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+            let config = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            print(&agent_kit::flow::run(&config)?)
+        }
         [command] if command == "validate" => print(&serde_json::json!({"valid":true,"plugins":catalog.plugins.len(),"contracts":catalog.contracts.len()})),
         [command, id] if command == "show" => {
             let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;
@@ -45,7 +50,7 @@ fn run() -> Result<(), String> {
             install(plugin, &PathBuf::from("plugins").join(id), true)
         }
         [command, terms @ ..] if command == "recommend" && !terms.is_empty() => print(&catalog.recommend(&terms.join(" "))),
-        _ => Err("usage: agent-kit list | contracts | validate | show <id> | install <id> | recommend <need>".into()),
+        _ => Err("usage: agent-kit list | contracts | roadmap | validate | show <id> | install <id> | recommend <need> | flow <config.json>".into()),
     }
 }
 
