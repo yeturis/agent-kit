@@ -48,6 +48,7 @@ fn every_plugin_has_a_consumable_game_plan() {
         assert!(!guide.objective.is_empty());
         assert!(!guide.commands.is_empty());
     }
+
     assert_eq!(
         catalog.plan("ship-safely").unwrap().steps[0].plugin,
         "agent-task-bound-writes"
@@ -72,4 +73,11 @@ fn every_plugin_has_a_consumable_game_plan() {
             .iter()
             .any(|command| command.contains("health"))
     );
+}
+
+#[test]
+fn ambiguous_plan_queries_do_not_choose_silently() {
+    let catalog = Catalog::bundled();
+    assert!(catalog.plan("agent").is_none());
+    assert!(catalog.plan("ship-safely").is_some());
 }

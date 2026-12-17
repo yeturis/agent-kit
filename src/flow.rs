@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FlowConfig {
     pub proof_binary: PathBuf,
     pub report: PathBuf,
@@ -17,12 +18,14 @@ pub struct FlowConfig {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Escalation {
     pub binary: PathBuf,
     pub state: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Replay {
     pub binary: PathBuf,
     pub suite: PathBuf,
@@ -45,7 +48,8 @@ pub fn run(config: &FlowConfig) -> Result<FlowResult, String> {
         .ok_or("proof report missing status")?
         .to_owned();
     let proof = json!({"reports":[{"name":"action","report":report}]});
-    execute(&config.proof_binary, &["final-hook"], Some(&proof))?;
+    let proof_result = execute(&config.proof_binary, &["final-hook"], Some(&proof))?;
+    validate_proof(&status, &proof_result)?;
     let mut result = FlowResult {
         proof_status: status.clone(),
         escalation_recorded: false,
@@ -54,6 +58,7 @@ pub fn run(config: &FlowConfig) -> Result<FlowResult, String> {
     };
     if let (Some(escalation), Some(label)) = (&config.escalation, report.get("escalation")) {
         if !label.is_null() {
+            validate_label(&status, label)?;
             execute(
                 &escalation.binary,
                 &[
@@ -71,7 +76,7 @@ pub fn run(config: &FlowConfig) -> Result<FlowResult, String> {
     }
     if let Some(replay) = &config.replay {
         if status == "confirmed" {
-            execute(
+            let admission = execute(
                 &replay.binary,
                 &[
                     "verify",
@@ -79,12 +84,63 @@ pub fn run(config: &FlowConfig) -> Result<FlowResult, String> {
                 ],
                 None,
             )?;
+            if admission.get("verified") != Some(&Value::Bool(true)) {
+                return Err("replay admission did not return verified=true".into());
+            }
             result.replay_verified = true;
         } else {
             result.replay_skipped = true;
         }
     }
     Ok(result)
+}
+
+fn validate_proof(status: &str, proof: &Value) -> Result<(), String> {
+    if !matches!(
+        status,
+        "confirmed" | "mismatch" | "absent" | "unconfirmed" | "unknown"
+    ) {
+        return Err(format!("unknown proof status: {status}"));
+    }
+    let disposition = proof
+        .get("disposition")
+        .and_then(Value::as_str)
+        .ok_or("proof final-hook did not return a disposition")?;
+    if status == "confirmed" && disposition != "done" {
+        return Err("proof final-hook did not confirm completion".into());
+    }
+    if status != "confirmed" && disposition == "done" {
+        return Err("proof final-hook contradicted the report status".into());
+    }
+    Ok(())
+}
+
+fn validate_label(status: &str, label: &Value) -> Result<(), String> {
+    if !matches!(status, "confirmed" | "mismatch" | "absent") {
+        return Err("only conclusive proof may emit an escalation label".into());
+    }
+    if label
+        .get("task_type")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err("escalation label missing task_type".into());
+    }
+    if label
+        .get("confidence")
+        .and_then(Value::as_f64)
+        .is_none_or(|confidence| !confidence.is_finite() || !(0.0..=1.0).contains(&confidence))
+    {
+        return Err("escalation label confidence is invalid".into());
+    }
+    let correct = label
+        .get("correct")
+        .and_then(Value::as_bool)
+        .ok_or("escalation label missing correct")?;
+    if correct != (status == "confirmed") {
+        return Err("escalation label contradicts proof status".into());
+    }
+    Ok(())
 }
 
 fn execute(
@@ -120,9 +176,30 @@ fn execute(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    if output.stdout.is_empty() {
+    if output.stdout.iter().all(u8::is_ascii_whitespace) {
         return Ok(Value::Null);
     }
     serde_json::from_slice(&output.stdout)
         .map_err(|error| format!("{} returned invalid JSON: {error}", binary.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proof_disposition_must_agree_with_report_status() {
+        assert!(validate_proof("confirmed", &json!({"disposition":"done"})).is_ok());
+        assert!(validate_proof("confirmed", &json!({"disposition":"blocked"})).is_err());
+        assert!(validate_proof("mismatch", &json!({"disposition":"done"})).is_err());
+        assert!(validate_proof("mismatch", &json!({"disposition":"blocked"})).is_ok());
+    }
+
+    #[test]
+    fn escalation_label_must_match_conclusive_proof() {
+        let label = json!({"task_type":"record","confidence":0.8,"correct":true});
+        assert!(validate_label("confirmed", &label).is_ok());
+        assert!(validate_label("mismatch", &label).is_err());
+        assert!(validate_label("unconfirmed", &label).is_err());
+    }
 }

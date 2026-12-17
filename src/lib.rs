@@ -183,13 +183,23 @@ impl Catalog {
     }
 
     pub fn plan(&self, goal: &str) -> Option<&Plan> {
-        self.plans.iter().find(|plan| {
-            plan.id == goal
-                || plan
-                    .goal
+        if let Some(plan) = self.plans.iter().find(|plan| plan.id == goal) {
+            return Some(plan);
+        }
+        let matches: Vec<_> = self
+            .plans
+            .iter()
+            .filter(|plan| {
+                plan.goal
                     .to_ascii_lowercase()
                     .contains(&goal.to_ascii_lowercase())
-        })
+            })
+            .collect();
+        if matches.len() == 1 {
+            matches.first().copied()
+        } else {
+            None
+        }
     }
 
     pub fn recommend(&self, query: &str) -> Vec<&Plugin> {
