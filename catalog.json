@@ -10,6 +10,9 @@
     {"id":"agent-escalation-gate","name":"Agent Escalation Gate","repository":"https://github.com/yeturis/agent-escalation-gate","summary":"Calibrate task-specific confidence from external labels and pause risky tool calls.","tags":["escalation","confidence","calibration","risk","pre-tool"],"contract":"outcome-label"},
     {"id":"agent-proof-of-done","name":"Agent Proof of Done","repository":"https://github.com/yeturis/agent-proof-of-done","summary":"Verify exact effects independently, detect partial batches, and sign completion receipts.","tags":["proof","done","verification","readback","mcp","outcome"],"contract":"verification-receipt"}
   ],
+  "roadmap": [
+    {"id":"outcome-comparator","name":"Outcome Comparator","status":"in_progress","plugin":"agent-proof-of-done","summary":"Capture expected effects before a tool call and emit correction signals when independent readback differs."}
+  ],
   "contracts": [
     {"id":"tool-effect","description":"A proposed or observed action: action ID, tool, exact target, and expected fields."},
     {"id":"verification-receipt","description":"Independent result for an action: confirmed, mismatch, absent, unconfirmed, or unknown."},

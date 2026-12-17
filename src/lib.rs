@@ -19,9 +19,20 @@ pub struct Contract {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct RoadmapItem {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub plugin: String,
+    pub summary: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Catalog {
     pub plugins: Vec<Plugin>,
     pub contracts: Vec<Contract>,
+    #[serde(default)]
+    pub roadmap: Vec<RoadmapItem>,
 }
 
 impl Catalog {
@@ -40,6 +51,18 @@ impl Catalog {
             .collect();
         if contracts.len() != self.contracts.len() {
             return Err("duplicate contract ID".into());
+        }
+        let roadmap_ids: BTreeSet<_> = self.roadmap.iter().map(|item| item.id.as_str()).collect();
+        if roadmap_ids.len() != self.roadmap.len() {
+            return Err("duplicate roadmap ID".into());
+        }
+        for item in &self.roadmap {
+            if !self.plugins.iter().any(|plugin| plugin.id == item.plugin) {
+                return Err(format!(
+                    "roadmap {} refers to unknown plugin {}",
+                    item.id, item.plugin
+                ));
+            }
         }
         for plugin in &self.plugins {
             if !plugin.id.starts_with("agent-")

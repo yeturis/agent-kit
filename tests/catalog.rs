@@ -6,6 +6,7 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 9);
     assert_eq!(catalog.contracts.len(), 7);
+    assert_eq!(catalog.roadmap.len(), 1);
 }
 
 #[test]

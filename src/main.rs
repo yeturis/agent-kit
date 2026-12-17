@@ -26,6 +26,7 @@ fn run() -> Result<(), String> {
         }
         [command] if command == "list" => print(&catalog.plugins),
         [command] if command == "contracts" => print(&catalog.contracts),
+        [command] if command == "roadmap" => print(&catalog.roadmap),
         [command] if command == "validate" => print(&serde_json::json!({"valid":true,"plugins":catalog.plugins.len(),"contracts":catalog.contracts.len()})),
         [command, id] if command == "show" => {
             let plugin = catalog.find(id).ok_or_else(|| format!("unknown plugin: {id}"))?;

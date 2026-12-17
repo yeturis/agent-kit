@@ -17,6 +17,7 @@ cargo run --locked -- recommend "confidence escalation"
 cargo run --locked -- install agent-proof-of-done --dry-run
 cargo run --locked -- install agent-proof-of-done --into plugins/agent-proof-of-done
 cargo run --locked -- contracts
+cargo run --locked -- roadmap
 cargo test --locked
 ```
 
@@ -40,6 +41,6 @@ Output is JSON for agents and automation. `install` clones explicitly selected p
 
 The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, and `run-step`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. The next integration is an outcome comparator in Agent Proof of Done: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
 
-The registry is bundled in the binary and validated in CI. New plugin ideas are added to the catalog only when a public repository and a stable interface exist. No model or hosted service is required to discover plugins.
+The registry is bundled in the binary and validated in CI. `roadmap` lists ideas being built and their owning plugin before a separate repository exists. New standalone plugins are added to the main catalog when a public repository and stable interface exist. No model or hosted service is required to discover plugins.
 
 [MIT license](LICENSE).
