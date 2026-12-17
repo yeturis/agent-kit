@@ -81,3 +81,12 @@ fn ambiguous_plan_queries_do_not_choose_silently() {
     assert!(catalog.plan("agent").is_none());
     assert!(catalog.plan("ship-safely").is_some());
 }
+
+#[test]
+fn policy_guide_uses_the_agent_prefixed_binary() {
+    let catalog = Catalog::bundled();
+    assert!(
+        catalog.guide("agent-policy-lookup").unwrap().commands[0]
+            .starts_with("agent-policy-lookup")
+    );
+}
