@@ -21,9 +21,10 @@ fn run() -> Result<(), String> {
     catalog.validate()?;
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
-            println!("agent-kit list | contracts | roadmap | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
+            println!("agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json>");
             Ok(())
         }
+        [command] if command == "catalog" || command == "manifest" => print(&catalog),
         [command] if command == "list" => print(&catalog.plugins),
         [command] if command == "contracts" => print(&catalog.contracts),
         [command] if command == "roadmap" => print(&catalog.roadmap),
@@ -65,7 +66,7 @@ fn run() -> Result<(), String> {
             let plugins = catalog.recommend(&query);
             if plugins.is_empty() { print(&catalog.recommend_roadmap(&query)) } else { print(&plugins) }
         }
-        _ => Err("usage: agent-kit list | contracts | roadmap | validate | show <id> | install <id> | recommend <need> | flow <config.json>".into()),
+        _ => Err("usage: agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> | recommend <need> | flow <config.json>".into()),
     }
 }
 

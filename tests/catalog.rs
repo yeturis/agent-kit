@@ -76,6 +76,15 @@ fn every_plugin_has_a_consumable_game_plan() {
 }
 
 #[test]
+fn full_catalog_serializes_plugins_guides_and_plans_together() {
+    let catalog = Catalog::bundled();
+    let value = serde_json::to_value(catalog).unwrap();
+    assert_eq!(value["plugins"].as_array().unwrap().len(), 10);
+    assert_eq!(value["guides"].as_object().unwrap().len(), 10);
+    assert!(!value["plans"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn ambiguous_plan_queries_do_not_choose_silently() {
     let catalog = Catalog::bundled();
     assert!(catalog.plan("agent").is_none());

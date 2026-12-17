@@ -4,6 +4,7 @@ An agent needs to know which plugin to use when it says "done", when it might es
 
 ```text
 agent-kit list -> discover plugins
+agent-kit catalog -> machine-readable plugins, contracts, guides, and plans
 agent-kit recommend "proof done" -> choose a plugin
 agent-kit install agent-proof-of-done --into plugins/agent-proof-of-done
 ```
@@ -12,6 +13,7 @@ agent-kit install agent-proof-of-done --into plugins/agent-proof-of-done
 
 ```sh
 cargo run --locked -- list
+cargo run --locked -- catalog
 cargo run --locked -- show agent-proof-of-done
 cargo run --locked -- recommend "confidence escalation"
 cargo run --locked -- install agent-proof-of-done --dry-run
@@ -25,6 +27,10 @@ cargo test --locked
 ```
 
 Output is JSON for agents and automation. `install` clones explicitly selected plugins; it does not fetch anything during `list`, `show`, or `recommend`. The destination must not already exist.
+
+## Discover every plugin
+
+All ten plugins are listed below and in the machine-readable [catalog.json](catalog.json). Each plugin's objective, inputs, outputs, failure behavior, and next steps are in [gameplans.json](gameplans.json). An agent can run `agent-kit catalog` once to retrieve the complete registry, or `agent-kit list` followed by `agent-kit guide <plugin>`. The root [AGENTS.md](AGENTS.md) gives agents the same entry point.
 
 ## Connect an agent to Golden Eval
 
