@@ -26,7 +26,7 @@ fn run() -> Result<(), String> {
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
             println!(
-                "agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>\nagent-kit env init <id> --owner <owner> [--output <path>] | env validate <path> | env snapshot <path> | env import <path> --candidate <id> --golden <run-id>=<path> [--output <path>]\nagent-kit change propose <proposal.json> --ledger <path> | change evaluate <id> --env <path> --ledger <path> --baseline <path> --candidate <path> | change promote <id> --ledger <path> [--env <path>] | change rollback <id> --ledger <path> --reason <text> | change status --ledger <path>\nagent-kit classify <trace.json> | report --env <path> [--ledger <path>] [--results <path> ...]\nChange commands accept --at <unix-seconds> for reproducible records."
+                "agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>\nagent-kit env init <id> --owner <owner> [--output <path>] | env validate <path> | env snapshot <path> | env import <path> --candidate <id> --golden <run-id>=<path> [--output <path>]\nagent-kit change propose <proposal.json> --ledger <path> | change evaluate <id> --env <path> --ledger <path> --baseline <path> --candidate <path> | change promote <id> --ledger <path> [--env <path>] | change rollback <id> --ledger <path> --reason <text> | change status --ledger <path>\nagent-kit classify <trace.json> | report --env <path> [--ledger <path>] [--results <path> ...]\nagent-kit live --example | live init --config <path> --state <path> | live configure --config <path> --state <path> | live ingest --state <path> --input <path|-> [--judge <binary>] | live status --state <path> | live approve <id> --state <path> --env <path> --owner <owner> | live reject <id> --state <path> --owner <owner> --reason <text>\nChange commands accept --at <unix-seconds> for reproducible records."
             );
             Ok(())
         }
@@ -36,6 +36,7 @@ fn run() -> Result<(), String> {
             print(&agent_kit::learn::classify_value(read(path)?)?)
         }
         [command, rest @ ..] if command == "report" => report(rest),
+        [command, rest @ ..] if command == "live" => live(rest),
         [command] if command == "catalog" || command == "manifest" => print(&catalog),
         [command] if command == "list" => print(&catalog.plugins),
         [command] if command == "contracts" => print(&catalog.contracts),
@@ -390,6 +391,185 @@ fn report(args: &[String]) -> Result<(), String> {
         ledger.as_ref(),
         &results,
     )?)
+}
+
+fn live(args: &[String]) -> Result<(), String> {
+    use agent_kit::{
+        learn::Environment,
+        live::{Config, Event, State, judge_command},
+    };
+    let [command, rest @ ..] = args else {
+        return Err("usage: agent-kit live init|configure|ingest|status|approve|reject".into());
+    };
+    if command == "--example" && rest.is_empty() {
+        let config = serde_json::from_str(include_str!("../examples/live-eval.json"))
+            .map_err(|error| error.to_string())?;
+        let mut state = State::new(config)?;
+        let events = live_events(include_str!("../examples/live-events.ndjson"))?;
+        let mut decisions = Vec::new();
+        for event in &events {
+            decisions.push(
+                state.ingest::<fn(&Event) -> Result<agent_kit::live::Outcome, String>>(
+                    event, None,
+                )?,
+            );
+        }
+        return print(&serde_json::json!({"decisions":decisions,"status":state.status()?}));
+    }
+    let (id, flags) = match (command.as_str(), rest) {
+        ("approve", [id, rest @ ..]) | ("reject", [id, rest @ ..]) => {
+            (Some(id.as_str()), flags(rest, &[])?)
+        }
+        ("init" | "configure" | "ingest" | "status", rest) => {
+            (None, flags(rest, &["--judge-arg"])?)
+        }
+        _ => {
+            return Err("usage: agent-kit live init|configure|ingest|status|approve|reject".into());
+        }
+    };
+    let permitted: &[&str] = match command.as_str() {
+        "init" | "configure" => &["--config", "--state"],
+        "ingest" => &["--state", "--input", "--judge", "--judge-arg"],
+        "status" => &["--state"],
+        "approve" => &["--state", "--env", "--owner"],
+        "reject" => &["--state", "--owner", "--reason"],
+        _ => unreachable!(),
+    };
+    allowed(&flags, permitted)?;
+    if flag(&flags, "--judge").is_none() && flags.contains_key("--judge-arg") {
+        return Err("--judge-arg requires --judge".into());
+    }
+    let state_path = required(&flags, "--state")?;
+    if command == "init" {
+        let config: Config = read(required(&flags, "--config")?)?;
+        let state = State::new(config)?;
+        write(state_path, &state, true)?;
+        return print(&serde_json::json!({"path":state_path,"status":"created"}));
+    }
+    let mut state: State = read(state_path)?;
+    state.validate()?;
+    match command.as_str() {
+        "configure" => {
+            let config = read(required(&flags, "--config")?)?;
+            state.configure(config)?;
+            write(state_path, &state, false)?;
+            print(&serde_json::json!({"path":state_path,"status":"configured"}))
+        }
+        "ingest" => {
+            let input = required(&flags, "--input")?;
+            let text = if input == "-" {
+                use std::io::Read;
+                let mut text = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut text)
+                    .map_err(|error| error.to_string())?;
+                text
+            } else {
+                fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?
+            };
+            let events = live_events(&text)?;
+            let mut decisions = Vec::new();
+            let mut judge = flag(&flags, "--judge").map(PathBuf::from);
+            let judge_args = flags.get("--judge-arg").cloned().unwrap_or_default();
+            for event in &events {
+                let decision = if let Some(binary) = &mut judge {
+                    let timeout = state.config.judge_timeout_ms;
+                    let mut adapter =
+                        |event: &Event| judge_command(binary, &judge_args, timeout, event);
+                    state.ingest(event, Some(&mut adapter))?
+                } else {
+                    state.ingest::<fn(&Event) -> Result<agent_kit::live::Outcome, String>>(
+                        event, None,
+                    )?
+                };
+                decisions.push(decision);
+            }
+            write(state_path, &state, false)?;
+            let errors = decisions
+                .iter()
+                .filter(|decision| decision.judge_error.is_some())
+                .count();
+            print(
+                &serde_json::json!({"processed":decisions.iter().filter(|decision| !decision.duplicate).count(),"duplicates":decisions.iter().filter(|decision| decision.duplicate).count(),"judge_errors":errors,"decisions":decisions}),
+            )?;
+            if errors > 0 {
+                return Err(format!(
+                    "{errors} live judge call(s) failed; see decisions and persisted state"
+                ));
+            }
+            Ok(())
+        }
+        "status" => print(&state.status()?),
+        "approve" => {
+            let id = id.ok_or("missing proposal id")?;
+            let owner = required(&flags, "--owner")?;
+            let path = required(&flags, "--env")?;
+            if fs::canonicalize(path).map_err(|error| error.to_string())?
+                == fs::canonicalize(state_path).map_err(|error| error.to_string())?
+            {
+                return Err("state and environment must be different files".into());
+            }
+            let mut environment: Environment = read(path)?;
+            let original = fs::read(path).map_err(|error| error.to_string())?;
+            state.approve(id, owner, &mut environment)?;
+            write(path, &environment, false)?;
+            if let Err(error) = write(state_path, &state, false) {
+                fs::write(path, original).map_err(|restore| {
+                    format!("state failed: {error}; restoring environment failed: {restore}")
+                })?;
+                return Err(format!(
+                    "approval state write failed; environment restored: {error}"
+                ));
+            }
+            print(&serde_json::json!({"id":id,"status":"approved","environment":path}))
+        }
+        "reject" => {
+            let id = id.ok_or("missing proposal id")?;
+            state.reject(
+                id,
+                required(&flags, "--owner")?,
+                required(&flags, "--reason")?,
+            )?;
+            write(state_path, &state, false)?;
+            print(&serde_json::json!({"id":id,"status":"rejected"}))
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn live_events(text: &str) -> Result<Vec<agent_kit::live::Event>, String> {
+    if text.trim().is_empty() {
+        return Err("live input has no events".into());
+    }
+    let value = serde_json::from_str::<Value>(text);
+    match value {
+        Ok(Value::Array(events)) => {
+            let events = events
+                .into_iter()
+                .map(serde_json::from_value)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())?;
+            if events.is_empty() {
+                return Err("live input has no events".into());
+            }
+            Ok(events)
+        }
+        Ok(object @ Value::Object(_)) => serde_json::from_value(object)
+            .map(|event| vec![event])
+            .map_err(|error| error.to_string()),
+        Ok(_) => Err("live input must be an event, an array, or NDJSON".into()),
+        Err(error) if text.trim_start().starts_with('[') => {
+            Err(format!("invalid live event array: {error}"))
+        }
+        Err(_) => text
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| !line.trim().is_empty())
+            .map(|(index, line)| {
+                serde_json::from_str(line).map_err(|error| format!("line {}: {error}", index + 1))
+            })
+            .collect(),
+    }
 }
 
 fn install(

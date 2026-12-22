@@ -5,7 +5,7 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 13);
-    assert_eq!(catalog.contracts.len(), 12);
+    assert_eq!(catalog.contracts.len(), 14);
     assert_eq!(catalog.roadmap.len(), 2);
 }
 

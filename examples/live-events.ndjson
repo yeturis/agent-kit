@@ -1,0 +1,6 @@
+{"id":"e1","feature":"new-feature","release":"v2","at":1,"cohort":{"tier":"pro"},"outcome":"fail","signals":["error"],"judge_input":{"request":"sanitized-1"}}
+{"id":"e2","feature":"new-feature","release":"v2","at":2,"cohort":{"tier":"pro"},"outcome":"fail","signals":["error"],"judge_input":{"request":"sanitized-2"}}
+{"id":"e3","feature":"new-feature","release":"v2","at":3,"cohort":{"tier":"free"},"outcome":"pass"}
+{"id":"e4","feature":"new-feature","release":"v2","at":61,"cohort":{"tier":"pro"},"outcome":"fail","signals":["escalation"],"judge_input":{"request":"sanitized-3"},"case":{"id":"live-pro-timeout","input":{"request":"sanitized case"},"reference":{"end_state":"independent readback required"},"source":"synthetic rollout"}}
+{"id":"e5","feature":"new-feature","release":"v2","at":62,"cohort":{"tier":"pro"},"outcome":"fail","signals":["error"],"judge_input":{"request":"sanitized-4"}}
+{"id":"e6","feature":"new-feature","release":"v2","at":63,"cohort":{"tier":"free"},"outcome":"pass"}

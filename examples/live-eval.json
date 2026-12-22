@@ -1,0 +1,22 @@
+{
+  "schema": "agent-kit/live-config/v1",
+  "environment": "retry-triage",
+  "feature": "new-feature",
+  "release": "v2",
+  "owner": "workflow-owner@example.invalid",
+  "cohort_keys": ["tier"],
+  "sampling": {"representative": 0.1, "targeted": 0.5, "judge_budget": 20, "representative_reserve": 2},
+  "window_seconds": 60,
+  "retention_windows": 4,
+  "min_observations": 2,
+  "alert_after_windows": 2,
+  "failure_rate_delta": 0.2,
+  "cooldown_seconds": 120,
+  "boost_windows": 2,
+  "boosted_targeted": 1,
+  "baseline_failure_rate": 0.1,
+  "max_cohorts": 100,
+  "max_open_proposals": 10,
+  "max_alerts": 20,
+  "judge_timeout_ms": 5000
+}

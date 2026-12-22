@@ -29,6 +29,7 @@ cargo run --locked -- loop --example
 cargo run --locked -- loop --golden-example
 cargo run --locked -- env validate examples/learning-environment.json
 cargo run --locked -- classify examples/learning-trace.json
+cargo run --locked -- live --example
 cargo test --locked
 ```
 
@@ -53,6 +54,30 @@ cargo run --locked -- classify examples/learning-trace.json
 ```
 
 See [the learning loop contract and walkthrough](docs/learning-loop.md) for the proposal/evaluation/promotion sequence, Golden Eval import, result fields, and what the example does and does not prove.
+
+## Adaptive live evaluation
+
+`agent-kit live` is an opt-in, stateful controller for one feature release. It
+ingests JSON or NDJSON events, keeps global and cohort failure rates, samples
+representative and targeted traces under a judge budget, and boosts targeted
+sampling when a cohort degrades across configured windows. Failed events can
+propose sanitized hard cases; only the configured environment owner can approve
+them. The controller never changes rubrics or release gates, and it does not
+dispatch tool writes.
+
+```sh
+agent-kit live --example
+agent-kit live init --config live.json --state live-state.json
+agent-kit live ingest --state live-state.json --input events.ndjson
+agent-kit live status --state live-state.json
+agent-kit live approve <case-id> --state live-state.json --env environment.json --owner owner@example.invalid
+```
+
+An optional `--judge <binary>` runs a host-provided local judge with a timeout.
+Without it, selected traces are returned to the host for scoring. The state
+counts and expires windows incrementally; it does not replay the whole trace
+history. See [the live evaluation contract](docs/live-evaluation.md) for
+configuration, event format, exact budget behavior and operational limits.
 
 ## Discover every plugin
 
@@ -107,7 +132,7 @@ Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, fail
 
 ## Shared contracts
 
-The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, `task-state`, and `step-outcome`. The learning loop also publishes `environment`, `learning-results`, and `change-ledger`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, `task-state`, and `step-outcome`. The learning loop also publishes `environment`, `learning-results`, `change-ledger`, `live-config`, and `live-state`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
 
 Agent Task State holds provisional, task-local working memory. Agent Experience retains independently confirmed cross-session knowledge. Task State does not automatically promote entries into Experience or infer that a model's claim is authoritative.
 
@@ -144,6 +169,6 @@ cargo run --locked -- loop --golden loop-config.json steps.json > golden-runs.js
 
 ## Credits
 
-The five-move framing (encode, evaluate, improve, deploy, compound) and "models are rented; learning is owned" follow [Ranveer Chandra, *How to Build the Enterprise Learning Loop*](https://techcommunity.microsoft.com/blog/microsoft_365blog/how-to-build-the-enterprise-learning-loop/4582543), Microsoft 365 Blog, December 16, 2026. The implementation and plugin combination are by [Sairam Yeturi](https://github.com/yeturis), including exact task-bound writes, behavioral MCP tool drift, signed proof of done, and reversible tool pruning. The kit is independent of that article's Microsoft 365 implementation. Grader calibration also builds on [Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena*](https://arxiv.org/abs/2306.05685), NeurIPS 2023. Traces use [OpenTelemetry](https://opentelemetry.io/); the kit does not require a particular model or host.
+The five-move framing (encode, evaluate, improve, deploy, compound) and "models are rented; learning is owned" follow [Ranveer Chandra, *How to Build the Enterprise Learning Loop*](https://techcommunity.microsoft.com/blog/microsoft_365blog/how-to-build-the-enterprise-learning-loop/4582543), Microsoft 365 Blog, December 16, 2026. The implementation and plugin combination are by [Sairam Yeturi](https://github.com/yeturis), including exact task-bound writes, behavioral MCP tool drift, signed proof of done, and reversible tool pruning. The kit is independent of that article's Microsoft 365 implementation. Grader calibration also builds on [Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena*](https://arxiv.org/abs/2306.05685), NeurIPS 2023. Incremental live counters are inspired by [Mihai Budiu, Frank McSherry, Leonid Ryzhyk and Val Tannen, *DBSP: Automatic Incremental View Maintenance for Rich Query Languages*](https://arxiv.org/abs/2203.16684), 2022; this is a small application of the idea, not a DBSP engine. Traces use [OpenTelemetry](https://opentelemetry.io/); the kit does not require a particular model or host.
 
 [MIT license](LICENSE).

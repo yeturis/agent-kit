@@ -153,9 +153,10 @@ criterion severity and weight, case kind, tool mode, pass threshold, repeat
 count, allowed regressions, minimum quality gain, maximum cost per success and
 minimum expert/judge agreement. `agent-golden-eval` separately supports live
 OpenTelemetry ingestion, rolling case selection and configurable drift
-thresholds. This kit does not automatically rewrite rubrics or production
-sampling rules. The following is a proposed extension, not implemented in this
-release:
+thresholds. The opt-in `agent-kit live` controller now adapts judge sampling,
+detects cohort drift and proposes sanitized hard cases. It never rewrites
+rubrics or release gates. See [live evaluation](live-evaluation.md) for the
+implemented contract.
 
 - Record feature and release IDs, cohort and eligible trace denominator; keep
   a deterministic baseline and a held-back regression suite. Compare like
@@ -165,10 +166,11 @@ release:
   additional budget for anomalies, errors, low-confidence cases and poorly
   covered cohorts. Keep a hard evaluation budget and a minimum sample per
   cohort; the sampling decision must not hide an increased traffic denominator.
-- When coverage is low or a segment degrades beyond a configured bound, emit
-  an explicit proposal to increase that segment's sample or add sanitized
-  cases. Keep both a sample floor and a cap, an evidence window, a cooldown
-  and an owner review for rubric/threshold changes. Never replace the
+- When a segment degrades beyond a configured bound, increase its targeted
+  sample for the configured boost period and emit an alert. Failed events with
+  explicitly supplied sanitized evidence can propose cases. Keep a sample floor
+  and a cap, an evidence window, a cooldown and an owner review for rubric or
+  threshold changes. Never replace the
   regression suite or silently lower the promotion bar.
 - Do not repeat writes during replay. Use mocks, shims or read-only checks;
   production outcomes are observations, not permission to retry.

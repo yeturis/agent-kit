@@ -30,6 +30,8 @@
     {"id":"step-outcome","description":"Versioned host-bound prediction, dispatch, independent sensing, deterministic gap, correction decision, and signed receipt references."},
     {"id":"environment","description":"Workflow-owned environment: job, owner, rubric, cases, references, tools and policies; versioned snapshot digest."},
     {"id":"learning-results","description":"Repeated case verdicts tied to an environment digest, optional cost and held-back expert labels."},
-    {"id":"change-ledger","description":"Hash-chained proposals, evidence-backed evaluations, promotion and rollback records for one environment."}
+    {"id":"change-ledger","description":"Hash-chained proposals, evidence-backed evaluations, promotion and rollback records for one environment."},
+    {"id":"live-config","description":"Feature/release-scoped live evaluation sampling, cohort drift, budget and approval configuration."},
+    {"id":"live-state","description":"Incremental event-time windows, rolling cohort counters, judge decisions, boosts and owner-reviewed case proposals."}
   ]
 }
