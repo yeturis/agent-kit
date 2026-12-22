@@ -55,6 +55,10 @@ See [the example](../examples/live-eval.json).
 | `max_cohorts`, `max_open_proposals`, `max_alerts` | Cardinality and retained history limits |
 | `judge_timeout_ms` | Host judge timeout, default 5000 |
 
+Capacity is measured from retained windows, so an expired cohort does not
+block a new cohort from advancing the watermark. Late evidence can invalidate
+an obsolete boost without deleting the historical alert.
+
 When the representative reserve is nonzero, targeted events cannot consume
 that reserve until representative samples have used it. Representative
 samples cannot use more than their reserve; an event that is also targeted

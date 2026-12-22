@@ -628,7 +628,12 @@ impl State {
             || config.cohort_keys != self.config.cohort_keys
             || config.window_seconds != self.config.window_seconds
             || config.retention_windows != self.config.retention_windows
-            || config.max_cohorts < self.cohort_keys.len()
+            || config.max_cohorts
+                < self
+                    .active_cohorts(self.watermark.map_or(0, |window| {
+                        window.saturating_sub(self.config.retention_windows as u64 - 1)
+                    }))
+                    .len()
         {
             return Err("feature, release, owner, environment, cohort keys, window, retention and active cohort capacity are immutable; create a new state".into());
         }
@@ -673,6 +678,26 @@ impl State {
         self.boosts.retain(|_, (_, end)| *end >= current);
         self.cohort_keys
             .retain(|id| self.rolling.cohorts.contains_key(id));
+    }
+
+    fn active_cohorts(&self, cutoff: u64) -> BTreeSet<String> {
+        self.windows
+            .iter()
+            .filter(|(window, _)| **window >= cutoff)
+            .flat_map(|(_, window)| window.cohorts.keys().cloned())
+            .collect()
+    }
+
+    fn invalidate_boost(&mut self, id: &str, window: u64, future: bool) {
+        if self.boosts.get(id).is_some_and(|(start, _)| {
+            if future {
+                *start >= window
+            } else {
+                *start == window
+            }
+        }) {
+            self.boosts.remove(id);
+        }
     }
 
     fn baseline(
@@ -754,9 +779,37 @@ impl State {
                 .failure_rate()
                 .filter(|_| known >= self.config.min_observations as u64)
             else {
+                if !self
+                    .streaks
+                    .get(&id)
+                    .is_some_and(|old| old.window.checked_add(1) == Some(window))
+                {
+                    self.streaks.insert(
+                        id.clone(),
+                        Streak {
+                            window,
+                            consecutive: 0,
+                        },
+                    );
+                }
+                self.invalidate_boost(&id, window, true);
                 continue;
             };
             let Some(baseline) = self.baseline(&id, &cohort, window) else {
+                if !self
+                    .streaks
+                    .get(&id)
+                    .is_some_and(|old| old.window.checked_add(1) == Some(window))
+                {
+                    self.streaks.insert(
+                        id.clone(),
+                        Streak {
+                            window,
+                            consecutive: 0,
+                        },
+                    );
+                }
+                self.invalidate_boost(&id, window, true);
                 continue;
             };
             let breached = rate - baseline >= self.config.failure_rate_delta - 1e-9;
@@ -780,8 +833,11 @@ impl State {
                 },
             );
             if consecutive < self.config.alert_after_windows {
+                self.invalidate_boost(&id, window, !breached);
                 continue;
             }
+            let boost_until = window.saturating_add(self.config.boost_windows as u64 - 1);
+            self.boosts.insert(id.clone(), (window, boost_until));
             if self
                 .last_alert
                 .get(&id)
@@ -792,7 +848,6 @@ impl State {
             {
                 continue;
             }
-            let boost_until = window.saturating_add(self.config.boost_windows as u64 - 1);
             let alert = Alert {
                 window,
                 cohort,
@@ -803,7 +858,6 @@ impl State {
                 boost_until,
             };
             self.last_alert.insert(id.clone(), (at, window));
-            self.boosts.insert(id, (window, boost_until));
             self.alerts.push(alert.clone());
             if self.alerts.len() > self.config.max_alerts {
                 let excess = self.alerts.len() - self.config.max_alerts;
@@ -816,7 +870,6 @@ impl State {
 
     pub fn preflight(&self, events: &[Event]) -> Result<(), String> {
         self.validate()?;
-        let mut projected = self.cohort_keys.clone();
         let mut seen = BTreeMap::new();
         let current = events
             .iter()
@@ -828,6 +881,7 @@ impl State {
         let cutoff = current
             .map(|window| window.saturating_sub(self.config.retention_windows as u64 - 1))
             .unwrap_or(0);
+        let mut projected = self.active_cohorts(cutoff);
         for event in events {
             if !not_empty(&event.id)
                 || event.feature != self.config.feature
@@ -1020,9 +1074,10 @@ impl State {
                 event.id
             ));
         }
+        let active = self.active_cohorts(cutoff);
         if !cohort.is_empty()
-            && !self.cohort_keys.contains(&cohort_id)
-            && self.cohort_keys.len() >= self.config.max_cohorts
+            && !active.contains(&cohort_id)
+            && active.len() >= self.config.max_cohorts
         {
             return Err(format!(
                 "cohort limit {} reached; configure a higher limit or use a new state",

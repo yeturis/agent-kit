@@ -28,6 +28,7 @@ fn run() -> Result<(), String> {
             println!(
                 "agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>\nagent-kit env init <id> --owner <owner> [--output <path>] | env validate <path> | env snapshot <path> | env import <path> --candidate <id> --golden <run-id>=<path> [--output <path>]\nagent-kit change propose <proposal.json> --ledger <path> | change evaluate <id> --env <path> --ledger <path> --baseline <path> --candidate <path> | change promote <id> --ledger <path> [--env <path>] | change rollback <id> --ledger <path> --reason <text> | change status --ledger <path>\nagent-kit classify <trace.json> | report --env <path> [--ledger <path>] [--results <path> ...]\nagent-kit live --example | live init --config <path> --state <path> | live configure --config <path> --state <path> | live ingest --state <path> --input <path|-> [--judge <binary>] [--retry-pending] | live status --state <path> | live approve <id> --state <path> --env <path> --owner <owner> | live reject <id> --state <path> --owner <owner> --reason <text>\nChange commands accept --at <unix-seconds> for reproducible records."
             );
+            println!("agent-kit change migrate --ledger <path>");
             Ok(())
         }
         [command, rest @ ..] if command == "env" => environment(rest),
@@ -400,7 +401,7 @@ fn change(args: &[String]) -> Result<(), String> {
     };
     let (id, flags) = match (command.as_str(), rest) {
         ("propose", [path, rest @ ..]) | ("evaluate", [path, rest @ ..]) | ("promote", [path, rest @ ..]) | ("rollback", [path, rest @ ..]) => (Some(path.as_str()), flags(rest, &[])?),
-        ("status", rest) => (None, flags(rest, &[])?),
+        ("status" | "migrate", rest) => (None, flags(rest, &[])?),
         _ => return Err("usage: agent-kit change propose <proposal.json> | evaluate <id> | promote <id> | rollback <id> | status".into()),
     };
     let permitted: &[&str] = match command.as_str() {
@@ -409,6 +410,7 @@ fn change(args: &[String]) -> Result<(), String> {
         "promote" => &["--ledger", "--env", "--at"],
         "rollback" => &["--ledger", "--reason", "--at"],
         "status" => &["--ledger"],
+        "migrate" => &["--ledger"],
         _ => unreachable!(),
     };
     allowed(&flags, permitted)?;
@@ -472,6 +474,13 @@ fn change(args: &[String]) -> Result<(), String> {
             print(&output)
         }
         "status" => print(&ledger.status()?),
+        "migrate" => {
+            let migrated = ledger.migrate()?;
+            if migrated {
+                write(ledger_path, &ledger, false)?;
+            }
+            print(&serde_json::json!({"migrated":migrated,"events":ledger.events.len()}))
+        }
         _ => unreachable!(),
     }
 }

@@ -1149,7 +1149,15 @@ impl Ledger {
         if self.schema != LEDGER_SCHEMA {
             return Err(format!("ledger schema must be {LEDGER_SCHEMA}"));
         }
-        let mut prev = ledger_header(&self.schema, &self.environment);
+        let legacy = self
+            .events
+            .first()
+            .is_some_and(|event| event.prev == "genesis");
+        let mut prev = if legacy {
+            "genesis".into()
+        } else {
+            ledger_header(&self.schema, &self.environment)
+        };
         for (index, event) in self.events.iter().enumerate() {
             if event.seq != index as u64 + 1 || event.prev != prev {
                 return Err(format!("ledger chain broken at event {}", index + 1));
@@ -1157,6 +1165,15 @@ impl Ledger {
             if index > 0 && self.events[index - 1].at > event.at {
                 return Err(format!(
                     "ledger timestamp runs backwards at event {}",
+                    event.seq
+                ));
+            }
+            if event.kind == EventKind::Proposed
+                && event.data.get("environment").and_then(Value::as_str)
+                    != Some(self.environment.as_str())
+            {
+                return Err(format!(
+                    "proposal environment differs from ledger at event {}",
                     event.seq
                 ));
             }
@@ -1174,6 +1191,32 @@ impl Ledger {
             prev.clone_from(&event.hash);
         }
         Ok(())
+    }
+
+    pub fn migrate(&mut self) -> Result<bool, String> {
+        self.verify()?;
+        if self
+            .events
+            .first()
+            .is_none_or(|event| event.prev != "genesis")
+        {
+            return Ok(false);
+        }
+        let mut prev = ledger_header(&self.schema, &self.environment);
+        for event in &mut self.events {
+            event.prev = prev.clone();
+            event.hash = event_hash(
+                &prev,
+                event.seq,
+                event.at,
+                &event.change,
+                event.kind,
+                &event.data,
+            );
+            prev.clone_from(&event.hash);
+        }
+        self.verify()?;
+        Ok(true)
     }
 
     fn append(
@@ -1229,16 +1272,34 @@ impl Ledger {
     }
 
     pub fn frontier(&self) -> Vec<String> {
-        let mut changes: Vec<String> = Vec::new();
+        let mut active: Vec<String> = Vec::new();
         for event in &self.events {
-            if !changes.contains(&event.change) {
-                changes.push(event.change.clone());
+            match event.kind {
+                EventKind::Promoted => {
+                    if let Some(target) = event.data.get("rollback_to").and_then(Value::as_str) {
+                        active.retain(|id| id != target);
+                    }
+                    if !active.contains(&event.change) {
+                        active.push(event.change.clone());
+                    }
+                }
+                EventKind::RolledBack => {
+                    active.retain(|id| id != &event.change);
+                    if let Some(target) = event.data.get("rollback_to").and_then(Value::as_str) {
+                        if self.events.iter().any(|prior| {
+                            prior.seq < event.seq
+                                && prior.change == target
+                                && prior.kind == EventKind::Promoted
+                        }) && !active.iter().any(|id| id == target)
+                        {
+                            active.push(target.into());
+                        }
+                    }
+                }
+                _ => {}
             }
         }
-        changes
-            .into_iter()
-            .filter(|change| self.state(change) == Some(EventKind::Promoted))
-            .collect()
+        active
     }
 
     fn check_expiry(&self, change: &str, now: u64) -> Result<Proposal, String> {
@@ -1251,6 +1312,20 @@ impl Ledger {
             ));
         }
         Ok(proposal)
+    }
+
+    fn check_frontier(&self, target: &str) -> Result<(), String> {
+        let frontier = self.frontier();
+        let target_exists = self
+            .events
+            .iter()
+            .any(|event| event.change == target && event.kind == EventKind::Promoted);
+        if (target_exists || !frontier.is_empty()) && !frontier.iter().any(|id| id == target) {
+            return Err(format!(
+                "rollback target {target} is not in the current frontier"
+            ));
+        }
+        Ok(())
     }
 
     pub fn propose(&mut self, proposal: &Proposal, now: u64) -> Result<&Event, String> {
@@ -1341,13 +1416,7 @@ impl Ledger {
                 baseline.candidate, proposal.rollback_to
             ));
         }
-        let frontier = self.frontier();
-        if !frontier.is_empty() && !frontier.iter().any(|id| id == &proposal.rollback_to) {
-            return Err(format!(
-                "rollback target {} is not in the current frontier",
-                proposal.rollback_to
-            ));
-        }
+        self.check_frontier(&proposal.rollback_to)?;
         let evaluation = compare(environment, baseline, candidate, &proposal.thresholds)?;
         let data = serde_json::to_value(&evaluation).map_err(|error| error.to_string())?;
         self.append(change, EventKind::Evaluated, data, now)?;
@@ -1360,6 +1429,7 @@ impl Ledger {
             return Err(format!("change {change} has no evaluation to promote"));
         }
         let proposal = self.check_expiry(change, now)?;
+        self.check_frontier(&proposal.rollback_to)?;
         let evaluation = self
             .evaluation(change)
             .map(|event| event.data.clone())
@@ -1382,6 +1452,11 @@ impl Ledger {
         self.verify()?;
         if self.state(change) != Some(EventKind::Promoted) {
             return Err(format!("change {change} is not promoted"));
+        }
+        if !self.frontier().iter().any(|id| id == change) {
+            return Err(format!(
+                "change {change} is superseded and is not the current frontier"
+            ));
         }
         if blank(reason) {
             return Err("a rollback reason is required".into());

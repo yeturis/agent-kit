@@ -440,6 +440,55 @@ fn usage_coverage_is_bounded_and_does_not_consume_targeted_capacity() {
 }
 
 #[test]
+fn expired_cohorts_free_capacity_before_new_events() {
+    let mut config = config();
+    config.max_cohorts = 1;
+    config.retention_windows = 2;
+    let mut state = State::new(config).unwrap();
+    ingest(&mut state, &event("old", 1, "pro", Outcome::Pass));
+    let new = event("new", 120, "free", Outcome::Pass);
+    state.preflight(std::slice::from_ref(&new)).unwrap();
+    ingest(&mut state, &new);
+    assert_eq!(state.rolling.cohorts.len(), 1);
+    assert!(state.cohort_keys.iter().any(|key| key.contains("free")));
+}
+
+#[test]
+fn late_evidence_invalidates_obsolete_boosts_but_keeps_alert_history() {
+    let mut config = config();
+    config.alert_after_windows = 2;
+    config.min_observations = 2;
+    config.boost_windows = 2;
+    config.cohort_baselines = vec![agent_kit::live::Baseline {
+        cohort: BTreeMap::from([("tier".into(), "pro".into())]),
+        failure_rate: 0.1,
+    }];
+    let mut state = State::new(config).unwrap();
+    for (index, at) in [1, 2, 61, 62].iter().enumerate() {
+        ingest(
+            &mut state,
+            &event(&format!("fail{index}"), *at, "pro", Outcome::Fail),
+        );
+    }
+    assert!(
+        state.boosts.contains_key("{\"tier\":\"pro\"}"),
+        "boosts={:?} streaks={:?} alerts={:?}",
+        state.boosts,
+        state.streaks,
+        state.alerts
+    );
+    assert!(!state.alerts.is_empty());
+    for index in 0..8 {
+        ingest(
+            &mut state,
+            &event(&format!("late{index}"), 3, "pro", Outcome::Pass),
+        );
+    }
+    assert!(!state.boosts.contains_key("{\"tier\":\"pro\"}"));
+    assert!(!state.alerts.is_empty());
+}
+
+#[test]
 fn offline_cli_can_ingest_ndjson_persist_and_approve() {
     let dir = dir();
     let offline = success(&dir, &["live", "--example"]);

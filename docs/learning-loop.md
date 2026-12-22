@@ -134,6 +134,9 @@ proposal's rollback target and, when a frontier exists, that target must be
 active in it. Event timestamps cannot run backwards. Mutating CLI commands
 hold an advisory lock on `<ledger>.lock`; concurrent commands wait up to five
 seconds and fail explicitly if the lock remains busy.
+Legacy v1 ledgers using `"genesis"` remain verifiable against their proposal
+environment. `agent-kit change migrate --ledger ledger.json` rewrites that
+chain to the environment-bound genesis; migration is idempotent.
 Promotion requires a passing evaluation and refuses an expired proposal.
 Rollback records the proposal's `rollback_to` and the reason; it does not
 execute a rollback. `--env` on promotion verifies that the snapshot matches

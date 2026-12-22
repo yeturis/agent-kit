@@ -270,6 +270,112 @@ fn interleaved_promotion_uses_the_requested_evaluation_and_zero_cost_is_valid() 
 }
 
 #[test]
+fn frontier_supersedes_prior_changes_and_rollback_restores_them() {
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    let mut first = proposal();
+    first.id = "first".into();
+    ledger.propose(&first, 10).unwrap();
+    let mut first_candidate = candidate();
+    first_candidate.candidate = "first".into();
+    ledger
+        .evaluate("first", &env, &baseline(), &first_candidate, 20)
+        .unwrap();
+    ledger.promote("first", 30).unwrap();
+    assert_eq!(ledger.frontier(), ["first"]);
+    let mut second = proposal();
+    second.id = "second".into();
+    second.rollback_to = "first".into();
+    second.thresholds.objective = Objective::Cost;
+    second.thresholds.min_gain = 0.0;
+    ledger.propose(&second, 40).unwrap();
+    let mut second_baseline = candidate();
+    second_baseline.candidate = "first".into();
+    let mut second_candidate = candidate();
+    second_candidate.candidate = "second".into();
+    for run in &mut second_candidate.runs {
+        for case in &mut run.cases {
+            case.cost = Some(0.01);
+        }
+    }
+    ledger
+        .evaluate("second", &env, &second_baseline, &second_candidate, 50)
+        .unwrap();
+    ledger.promote("second", 60).unwrap();
+    assert_eq!(ledger.frontier(), ["second"]);
+    assert!(ledger.rollback("first", "superseded", 65).is_err());
+    let mut third = proposal();
+    third.id = "third".into();
+    third.rollback_to = "first".into();
+    ledger.propose(&third, 70).unwrap();
+    let mut third_candidate = candidate();
+    third_candidate.candidate = "third".into();
+    assert!(
+        ledger
+            .evaluate("third", &env, &second_baseline, &third_candidate, 80)
+            .unwrap_err()
+            .contains("frontier")
+    );
+    ledger.rollback("second", "restore prior", 90).unwrap();
+    assert_eq!(ledger.frontier(), ["first"]);
+}
+
+#[test]
+fn promotion_rechecks_frontier_after_another_change_promotes() {
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    for (id, at) in [("first", 10), ("second", 20)] {
+        let mut proposal = proposal();
+        proposal.id = id.into();
+        ledger.propose(&proposal, at).unwrap();
+        let mut candidate = candidate();
+        candidate.candidate = id.into();
+        ledger
+            .evaluate(id, &env, &baseline(), &candidate, at + 1)
+            .unwrap();
+    }
+    ledger.promote("first", 30).unwrap();
+    assert!(
+        ledger
+            .promote("second", 40)
+            .unwrap_err()
+            .contains("frontier")
+    );
+}
+
+#[test]
+fn legacy_genesis_is_verifiable_and_migratable_without_losing_identity() {
+    use sha2::Digest;
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal(), 10).unwrap();
+    let event = &mut ledger.events[0];
+    event.prev = "genesis".into();
+    event.hash = format!(
+        "sha256:{:x}",
+        sha2::Sha256::digest(
+            serde_json::to_vec(&json!([
+                event.prev,
+                event.seq,
+                event.at,
+                event.change,
+                event.kind,
+                event.data
+            ]))
+            .unwrap()
+        )
+    );
+    ledger.verify().unwrap();
+    let mut tampered = ledger.clone();
+    tampered.environment = "different".into();
+    assert!(tampered.verify().is_err());
+    assert!(ledger.migrate().unwrap());
+    assert!(!ledger.migrate().unwrap());
+    ledger.verify().unwrap();
+    assert_ne!(ledger.events[0].prev, "genesis");
+}
+
+#[test]
 fn concurrent_cli_proposals_do_not_lose_events() {
     use std::process::Command;
     let dir = test_dir();
