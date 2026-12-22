@@ -96,6 +96,17 @@ cargo run --locked -- live --example
 
 Read [live step correction](docs/live-step-correction.md) for the inner loop and [adaptive live evaluation](docs/live-evaluation.md) for the live bridge.
 
+## Experimental: affective telemetry
+
+The bundled `agent-affective-telemetry` plugin tests whether model-internal shifts detect failures earlier than ordinary host signals or a generic hidden-state control. It is opt-in and shadow-only: it never dispatches tools, authorizes a write, or supplies proof. The Python adapter is optional; synthetic replay runs without Python, a model, or a hosted service.
+
+```sh
+cargo run --locked -p agent-affective-telemetry -- shadow --example
+cargo run --locked -p agent-affective-telemetry -- schema
+```
+
+See [the plugin and experiment contract](plugin/affective-telemetry/README.md) for replay, model adapters, and limitations. The catalog also exposes `agent-kit guide agent-affective-telemetry`; it is an in-progress bundled plugin, not a separate published repository.
+
 ## Persistent live state without touching fixtures
 
 `live` writes JSON state. Keep that state and any approved environment copy under an ignored scratch path:

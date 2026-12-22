@@ -5,8 +5,8 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 13);
-    assert_eq!(catalog.contracts.len(), 14);
-    assert_eq!(catalog.roadmap.len(), 2);
+    assert_eq!(catalog.contracts.len(), 15);
+    assert_eq!(catalog.roadmap.len(), 3);
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn full_catalog_serializes_plugins_guides_and_plans_together() {
     let catalog = Catalog::bundled();
     let value = serde_json::to_value(catalog).unwrap();
     assert_eq!(value["plugins"].as_array().unwrap().len(), 13);
-    assert_eq!(value["guides"].as_object().unwrap().len(), 13);
+    assert_eq!(value["guides"].as_object().unwrap().len(), 14);
     assert!(!value["plans"].as_array().unwrap().is_empty());
 }
 

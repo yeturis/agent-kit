@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/yeturis/agent-kit/plugin/affective-telemetry/schema.json",
+  "title": "Agent affective telemetry shadow replay",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "steps"],
+  "properties": {
+    "schema": {"const": "agent-affective-telemetry/replay/v1"},
+    "synthetic": {"type": ["boolean", "null"]},
+    "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+  },
+  "$defs": {
+    "features": {
+      "type": "object", "additionalProperties": false, "required": ["names", "values"],
+      "properties": {
+        "names": {"type": "array", "minItems": 1, "maxItems": 1024, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "values": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"type": "number", "minimum": -1, "maximum": 1}}
+      }
+    },
+    "capture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "run_id", "step_id", "action_id", "model_id", "extractor_version", "capture_position", "state"],
+      "properties": {
+        "schema": {"const": "agent-affective-telemetry/capture/v1"},
+        "run_id": {"type": "string", "minLength": 1}, "step_id": {"type": "string", "minLength": 1},
+        "action_id": {"type": "string", "minLength": 1}, "model_id": {"type": "string", "minLength": 1},
+        "extractor_version": {"type": "string", "minLength": 1}, "capture_position": {"type": "string", "minLength": 1},
+        "state": {"enum": ["available", "unavailable", "invalid"]},
+        "affect": {"anyOf": [{"$ref": "#/$defs/features"}, {"type": "null"}]},
+        "generic": {"anyOf": [{"$ref": "#/$defs/features"}, {"type": "null"}]},
+        "host_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "tool_error": {"type": ["boolean", "null"]}, "reason": {"type": ["string", "null"]}
+      }
+    },
+    "label": {
+      "type": "object", "additionalProperties": false,
+      "required": ["verdict", "eligible", "first_confirmed_failure", "severe"],
+      "properties": {
+        "verdict": {"enum": ["success", "failure", "unknown", "unobservable"]},
+        "failure_id": {"type": ["string", "null"], "minLength": 1},
+        "first_confirmed_failure": {"type": "boolean"}, "severe": {"type": "boolean"}, "eligible": {"type": "boolean"}
+      }
+    },
+    "step": {
+      "type": "object", "additionalProperties": false, "required": ["capture"],
+      "properties": {"capture": {"$ref": "#/$defs/capture"}, "label": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]}}
+    }
+  }
+}

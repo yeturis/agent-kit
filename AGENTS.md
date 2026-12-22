@@ -13,3 +13,5 @@ For a workflow's owned environment, graded results, change ledger and failure cl
 For opt-in live rollout evaluation, use `agent-kit live --example` or `agent-kit live ingest --state <path> --input <path|->`. Read [the live evaluation contract](docs/live-evaluation.md). The controller adapts sampling only; it never rewrites rubrics or release gates.
 
 For interruptions and task switching, start with `agent-kit guide agent-task-state`. Its buffer is provisional and task-local; `agent-experience` is for independently confirmed cross-session knowledge. Follow each plugin guide's prerequisites and failure behavior, and prefer deterministic evidence and explicit handoffs over model self-report.
+
+For optional affective-telemetry research, run `cargo run -p agent-affective-telemetry -- shadow --example` and read `plugin/affective-telemetry/README.md`. It is a bundled experimental plugin, not a published standalone repository or proof; suggestions never authorize an action.

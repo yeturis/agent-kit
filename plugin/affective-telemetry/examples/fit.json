@@ -1,0 +1,9 @@
+{
+  "model_id": "Qwen/Qwen3-8B",
+  "layer": 24,
+  "categories": [
+    {"name": "confusion", "prompts": ["I cannot tell which result is correct.", "I am unsure what this conflicting information means."]},
+    {"name": "curiosity", "prompts": ["I want to understand how this result was produced.", "I am interested in checking another possibility."]}
+  ],
+  "neutral_prompts": ["The operation returned a list of records.", "The process completed at the scheduled time."]
+}
