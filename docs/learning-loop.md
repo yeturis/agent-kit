@@ -131,12 +131,17 @@ It records proposals, evaluated evidence, promotions and rollback decisions.
 The genesis hash binds the ledger schema and environment; changing the
 environment invalidates the chain. The baseline candidate must equal the
 proposal's rollback target and, when a frontier exists, that target must be
-active in it. Event timestamps cannot run backwards. Mutating CLI commands
-hold an advisory lock on `<ledger>.lock`; concurrent commands wait up to five
-seconds and fail explicitly if the lock remains busy.
+active in it. New event timestamps cannot precede the latest timestamp
+previously recorded. Mutating CLI commands hold an advisory lock on
+`<ledger>.lock`; concurrent commands wait up to five seconds and fail
+explicitly if the lock remains busy.
 Legacy v1 ledgers using `"genesis"` remain verifiable against their proposal
 environment. `agent-kit change migrate --ledger ledger.json` rewrites that
-chain to the environment-bound genesis; migration is idempotent.
+chain to the environment-bound genesis; migration is idempotent. If the
+legacy history contains timestamp inversions, migration preserves them and
+records the length of that history in the `schema` field as
+`agent-kit/ledger/v1-legacy-timestamps/<event-count>`; subsequent events must
+not precede any timestamp already recorded.
 Promotion requires a passing evaluation and refuses an expired proposal.
 Rollback records the proposal's `rollback_to` and the reason; it does not
 execute a rollback. `--env` on promotion verifies that the snapshot matches

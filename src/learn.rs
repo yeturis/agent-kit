@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 pub const ENVIRONMENT_SCHEMA: &str = "agent-kit/environment/v1";
 pub const RESULTS_SCHEMA: &str = "agent-kit/results/v1";
 pub const LEDGER_SCHEMA: &str = "agent-kit/ledger/v1";
+// The suffix bounds grandfathered history; new events must still be monotonic.
+const LEGACY_TIMESTAMP_SCHEMA: &str = "agent-kit/ledger/v1-legacy-timestamps/";
 pub const RECOMMENDED_MIN_CASES: usize = 20;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1136,6 +1138,22 @@ fn ledger_header(schema: &str, environment: &str) -> String {
     format!("sha256:{}", hex(&Sha256::digest(bytes)))
 }
 
+fn legacy_timestamp_boundary(schema: &str) -> Result<u64, String> {
+    if schema == LEDGER_SCHEMA {
+        return Ok(0);
+    }
+    if let Some(value) = schema.strip_prefix(LEGACY_TIMESTAMP_SCHEMA) {
+        if let Ok(boundary) = value.parse::<u64>() {
+            if boundary >= 2 && boundary.to_string() == value {
+                return Ok(boundary);
+            }
+        }
+    }
+    Err(format!(
+        "ledger schema must be {LEDGER_SCHEMA} or a legacy timestamp variant"
+    ))
+}
+
 impl Ledger {
     pub fn new(environment: &str) -> Self {
         Self {
@@ -1146,27 +1164,45 @@ impl Ledger {
     }
 
     pub fn verify(&self) -> Result<(), String> {
-        if self.schema != LEDGER_SCHEMA {
-            return Err(format!("ledger schema must be {LEDGER_SCHEMA}"));
-        }
+        let boundary = legacy_timestamp_boundary(&self.schema)?;
         let legacy = self
             .events
             .first()
             .is_some_and(|event| event.prev == "genesis");
+        if legacy && boundary != 0 {
+            return Err("legacy timestamp variant must use an environment-bound genesis".into());
+        }
+        if boundary > self.events.len() as u64 {
+            return Err("legacy timestamp boundary exceeds the ledger history".into());
+        }
         let mut prev = if legacy {
             "genesis".into()
         } else {
             ledger_header(&self.schema, &self.environment)
         };
+        let mut maximum_at = 0;
+        let mut saw_inversion = false;
         for (index, event) in self.events.iter().enumerate() {
             if event.seq != index as u64 + 1 || event.prev != prev {
                 return Err(format!("ledger chain broken at event {}", index + 1));
             }
-            if index > 0 && self.events[index - 1].at > event.at {
-                return Err(format!(
-                    "ledger timestamp runs backwards at event {}",
-                    event.seq
-                ));
+            if !legacy {
+                if index > 0 && self.events[index - 1].at > event.at {
+                    if event.seq <= boundary {
+                        saw_inversion = true;
+                    } else {
+                        return Err(format!(
+                            "ledger timestamp runs backwards at event {}",
+                            event.seq
+                        ));
+                    }
+                } else if event.seq > boundary && index > 0 && event.at < maximum_at {
+                    return Err(format!(
+                        "ledger timestamp runs backwards at event {}",
+                        event.seq
+                    ));
+                }
+                maximum_at = maximum_at.max(event.at);
             }
             if event.kind == EventKind::Proposed
                 && event.data.get("environment").and_then(Value::as_str)
@@ -1190,6 +1226,9 @@ impl Ledger {
             }
             prev.clone_from(&event.hash);
         }
+        if boundary > 0 && !saw_inversion {
+            return Err("legacy timestamp boundary contains no inversion".into());
+        }
         Ok(())
     }
 
@@ -1201,6 +1240,10 @@ impl Ledger {
             .is_none_or(|event| event.prev != "genesis")
         {
             return Ok(false);
+        }
+        let has_inversion = self.events.windows(2).any(|pair| pair[0].at > pair[1].at);
+        if has_inversion {
+            self.schema = format!("{LEGACY_TIMESTAMP_SCHEMA}{}", self.events.len());
         }
         let mut prev = ledger_header(&self.schema, &self.environment);
         for event in &mut self.events {
@@ -1226,9 +1269,9 @@ impl Ledger {
         data: Value,
         now: u64,
     ) -> Result<&Event, String> {
-        if self.events.last().is_some_and(|event| now < event.at) {
+        if self.events.iter().any(|event| now < event.at) {
             return Err(format!(
-                "event timestamp {now} is earlier than the ledger tail"
+                "event timestamp {now} is earlier than the ledger tail or historical maximum"
             ));
         }
         let prev = self.events.last().map_or_else(

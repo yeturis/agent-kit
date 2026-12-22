@@ -73,6 +73,29 @@ fn native(pass: bool) -> Value {
     }])
 }
 
+fn legacy_genesis(ledger: &mut Ledger) {
+    use sha2::Digest;
+    let mut prev = "genesis".to_string();
+    for event in &mut ledger.events {
+        event.prev = prev.clone();
+        event.hash = format!(
+            "sha256:{:x}",
+            sha2::Sha256::digest(
+                serde_json::to_vec(&json!([
+                    event.prev,
+                    event.seq,
+                    event.at,
+                    event.change,
+                    event.kind,
+                    event.data
+                ]))
+                .unwrap()
+            )
+        );
+        prev.clone_from(&event.hash);
+    }
+}
+
 #[test]
 fn environment_validation_snapshot_and_drift() {
     let mut environment = environment();
@@ -345,26 +368,10 @@ fn promotion_rechecks_frontier_after_another_change_promotes() {
 
 #[test]
 fn legacy_genesis_is_verifiable_and_migratable_without_losing_identity() {
-    use sha2::Digest;
     let env = environment();
     let mut ledger = Ledger::new(&env.id);
     ledger.propose(&proposal(), 10).unwrap();
-    let event = &mut ledger.events[0];
-    event.prev = "genesis".into();
-    event.hash = format!(
-        "sha256:{:x}",
-        sha2::Sha256::digest(
-            serde_json::to_vec(&json!([
-                event.prev,
-                event.seq,
-                event.at,
-                event.change,
-                event.kind,
-                event.data
-            ]))
-            .unwrap()
-        )
-    );
+    legacy_genesis(&mut ledger);
     ledger.verify().unwrap();
     let mut tampered = ledger.clone();
     tampered.environment = "different".into();
@@ -373,6 +380,117 @@ fn legacy_genesis_is_verifiable_and_migratable_without_losing_identity() {
     assert!(!ledger.migrate().unwrap());
     ledger.verify().unwrap();
     assert_ne!(ledger.events[0].prev, "genesis");
+    assert_eq!(ledger.schema, LEDGER_SCHEMA);
+}
+
+#[test]
+fn legacy_timestamp_inversions_migrate_without_allowing_new_inversions() {
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal(), 20).unwrap();
+    ledger
+        .evaluate(&proposal().id, &env, &baseline(), &candidate(), 30)
+        .unwrap();
+    ledger.events[1].at = 10;
+    legacy_genesis(&mut ledger);
+    ledger.verify().unwrap();
+    let mut tampered = ledger.clone();
+    tampered.environment = "different".into();
+    assert!(tampered.verify().is_err());
+    assert!(ledger.migrate().unwrap());
+    assert!(!ledger.migrate().unwrap());
+    ledger.verify().unwrap();
+    assert_ne!(ledger.events[0].prev, "genesis");
+    assert_eq!(ledger.events[0].at, 20);
+    assert_eq!(ledger.events[1].at, 10);
+    let mut tampered = ledger.clone();
+    tampered.schema = LEDGER_SCHEMA.into();
+    assert!(tampered.verify().is_err());
+    let mut tampered = ledger.clone();
+    tampered.events[1].at = 21;
+    assert!(tampered.verify().is_err());
+    assert!(
+        ledger
+            .promote(&proposal().id, 19)
+            .unwrap_err()
+            .contains("earlier")
+    );
+    ledger.promote(&proposal().id, 20).unwrap();
+    ledger.verify().unwrap();
+    ledger
+        .rollback(&proposal().id, "restore baseline", 21)
+        .unwrap();
+    ledger.verify().unwrap();
+    let mut tampered = ledger.clone();
+    tampered.events[2].at = 19;
+    assert!(tampered.verify().is_err());
+}
+
+#[test]
+fn cli_verifies_and_migrates_legacy_timestamp_inversions() {
+    let dir = test_dir();
+    let path = dir.join("ledger.json");
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal(), 20).unwrap();
+    ledger
+        .evaluate(&proposal().id, &env, &baseline(), &candidate(), 30)
+        .unwrap();
+    ledger.events[1].at = 10;
+    legacy_genesis(&mut ledger);
+    fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
+    let args = |command| ["change", command, "--ledger", path.to_str().unwrap()];
+    output(
+        &dir,
+        &["change", "status", "--ledger", path.to_str().unwrap()],
+    );
+    let migrated = output(&dir, &args("migrate"));
+    assert_eq!(migrated["migrated"], true);
+    assert_eq!(output(&dir, &args("migrate"))["migrated"], false);
+    let stored: Ledger = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(stored.events[1].at, 10);
+    stored.verify().unwrap();
+    let failed = run(
+        &dir,
+        &[
+            "change",
+            "promote",
+            &proposal().id,
+            "--ledger",
+            path.to_str().unwrap(),
+            "--at",
+            "19",
+        ],
+    );
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("earlier"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn migration_preserves_legacy_timestamps_recovering_below_an_old_maximum() {
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal(), 20).unwrap();
+    ledger
+        .evaluate(&proposal().id, &env, &baseline(), &candidate(), 30)
+        .unwrap();
+    ledger.promote(&proposal().id, 40).unwrap();
+    ledger.events[1].at = 10;
+    ledger.events[2].at = 15;
+    legacy_genesis(&mut ledger);
+    ledger.verify().unwrap();
+    assert!(ledger.migrate().unwrap());
+    ledger.verify().unwrap();
+    assert_eq!(ledger.events[2].at, 15);
+    assert!(
+        ledger
+            .rollback(&proposal().id, "restore", 19)
+            .unwrap_err()
+            .contains("earlier")
+    );
+    ledger.rollback(&proposal().id, "restore", 20).unwrap();
+    ledger.verify().unwrap();
 }
 
 #[test]
