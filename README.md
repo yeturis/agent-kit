@@ -1,6 +1,8 @@
-# Agent Kit
+# Agent Kit: the agent learning loop
 
-An agent needs to know which plugin to use when it says "done", when it might escalate a risky action, and when it should stop replaying a changed workflow. Agent Kit is the catalog for those decisions. It does not replace the plugins. Its optional live loop applies explicit host policy and delegates signed proof to Agent Proof of Done.
+Build an agent with any framework. Use Agent Kit to verify its work and improve it against a standard you own. It is a Rust CLI and a catalog of independent plugins, not an agent framework or hosted runtime. The kit's learning loop is local and JSON-first; it does not silently enable every plugin or own your model.
+
+An agent can say "done" without a side effect being verified. A model upgrade can also erase a workaround that only lived in one session. Agent Kit keeps the job definition, rubric, hard cases and change history separate from the model. The optional live loop applies explicit host policy and delegates signed proof to Agent Proof of Done.
 
 ```text
 agent-kit list -> discover plugins
@@ -25,10 +27,32 @@ cargo run --locked -- plan ship-safely
 cargo run --locked -- flow flow.json
 cargo run --locked -- loop --example
 cargo run --locked -- loop --golden-example
+cargo run --locked -- env validate examples/learning-environment.json
+cargo run --locked -- classify examples/learning-trace.json
 cargo test --locked
 ```
 
 Output is JSON for agents and automation. `install` clones explicitly selected plugins; it does not fetch anything during `list`, `show`, or `recommend`. The destination must not already exist.
+
+## The agent learning loop
+
+| Move | What you own | Agent Kit commands and plugins |
+|---|---|---|
+| 1. Encode | A workflow's owner, outcome, rubric, cases, references and tool modes | `env init`, `env validate`, `env snapshot`; `agent-policy-lookup`, `agent-delegation`, `agent-task-bound-writes` |
+| 2. Evaluate | Stable case IDs, held-back expert labels and an explicit unknown verdict | `env import` maps native Golden Eval assertions; `agent-golden-eval`, `agent-eval-gate`, `agent-proof-of-done` |
+| 3. Improve | The first meaningful defect, cheapest fix, hypothesis and rollback target | `classify`; `change propose`; `agent-run-budget`, `agent-experience` |
+| 4. Deploy | The evaluated snapshot and a promotion/rollback record; no write is dispatched by the ledger | `change evaluate`, `change promote`, `change rollback`; `agent-audit`, `agent-escalation-gate`, `agent-workflow-replay`, `agent-tool-drift` |
+| 5. Compound | Production cases, corrections and reports that show whether quality, cost and grader trust improved | `report`, `change status`; `agent-golden-eval` rolling cases and `agent-experience` confirmed learning |
+
+Run the checked-in, offline example:
+
+```sh
+cargo run --locked -- env validate examples/learning-environment.json
+cargo run --locked -- report --env examples/learning-environment.json --results examples/learning-baseline.json --results examples/learning-candidate.json
+cargo run --locked -- classify examples/learning-trace.json
+```
+
+See [the learning loop contract and walkthrough](docs/learning-loop.md) for the proposal/evaluation/promotion sequence, Golden Eval import, result fields, and what the example does and does not prove.
 
 ## Discover every plugin
 
@@ -61,7 +85,7 @@ This connects an agent that already emits OpenTelemetry traces. It does not auto
 
 ## Agent game plans
 
-Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `ship-safely`, `improve-evals`, `control-cost`, or `manage-task-state`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
+Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, failure behavior, prerequisites, and next plugins. Use `plan <goal>` for an ordered workflow such as `learning-loop`, `ship-safely`, `improve-evals`, `control-cost`, or `manage-task-state`. `AGENTS.md` provides the same entry point for hosts that read repository instructions. The kit does not silently enable every plugin.
 
 ## Plugins
 
@@ -83,7 +107,7 @@ Use `guide <plugin>` to get its objective, when to use it, inputs, outputs, fail
 
 ## Shared contracts
 
-The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, `task-state`, and `step-outcome`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
+The catalog names the contracts each plugin uses: `tool-effect`, `verification-receipt`, `outcome-label`, `trace`, `policy-decision`, `session`, `run-step`, `task-state`, and `step-outcome`. The learning loop also publishes `environment`, `learning-results`, and `change-ledger`. These are documented interfaces, not a claim that the kits already share a compiled Rust crate. Agent Proof of Done now includes an outcome comparator: capture a prediction before action, compare it to an independent read after action, and emit a correction signal. Confirmed outcomes can feed the escalation gate; verified runs can feed workflow replay.
 
 Agent Task State holds provisional, task-local working memory. Agent Experience retains independently confirmed cross-session knowledge. Task State does not automatically promote entries into Experience or infer that a model's claim is authoritative.
 
@@ -117,5 +141,9 @@ cargo run --locked -- loop --golden loop-config.json steps.json > golden-runs.js
 ## Design notes
 
 [Live step correction: from a report card to a nervous system](docs/live-step-correction.md) describes the predict-act-sense-compare-correct loop, its safety boundaries, and how live outcomes feed offline evals.
+
+## Credits
+
+The five-move framing (encode, evaluate, improve, deploy, compound) and "models are rented; learning is owned" follow [Ranveer Chandra, *How to Build the Enterprise Learning Loop*](https://techcommunity.microsoft.com/blog/microsoft_365blog/how-to-build-the-enterprise-learning-loop/4582543), Microsoft 365 Blog, December 16, 2026. The implementation and plugin combination are by [Sairam Yeturi](https://github.com/yeturis), including exact task-bound writes, behavioral MCP tool drift, signed proof of done, and reversible tool pruning. The kit is independent of that article's Microsoft 365 implementation. Grader calibration also builds on [Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena*](https://arxiv.org/abs/2306.05685), NeurIPS 2023. Traces use [OpenTelemetry](https://opentelemetry.io/); the kit does not require a particular model or host.
 
 [MIT license](LICENSE).

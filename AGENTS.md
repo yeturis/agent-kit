@@ -7,3 +7,5 @@ The kit is a collection of independent Rust plugins, not a runtime that silently
 For interruptions and task switching, start with `agent-kit guide agent-task-state`. Its buffer is provisional and task-local; `agent-experience` is for independently confirmed cross-session knowledge.
 
 For the live predict-act-sense-compare-correct controller and its evaluation metrics, run `agent-kit loop --example` and read [Live step correction](docs/live-step-correction.md). Live mode requires host adapters and signed proof; offline mode is explicitly synthetic.
+
+For a workflow's owned environment, graded results, change ledger and failure classification, run `agent-kit env validate <path>`, `agent-kit change status --ledger <path>`, `agent-kit classify <trace.json>` and `agent-kit report --env <path>`. Read [the learning loop contract](docs/learning-loop.md). The ledger records decisions; it does not execute writes or deploy an agent.

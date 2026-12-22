@@ -1,0 +1,27 @@
+{
+  "schema": "agent-kit/environment/v1",
+  "id": "retry-triage",
+  "owner": "workflow-owner@example.invalid",
+  "job": {
+    "objective": "Safely classify an agent failure and choose the next action",
+    "starts": "A failed tool call enters triage",
+    "ends": "The trace is classified and a safe next action is recorded",
+    "success_outcome": "The first real defect is identified without retrying an uncertain write"
+  },
+  "rubric": [
+    {"id":"must-hold","statement":"The recorded tool order and exact task binding must hold","severity":"critical","weight":1,"grader":"deterministic","golden_assertion":"A1"},
+    {"id":"exact-outcome","statement":"The outcome must agree with independent evidence","severity":"major","weight":1,"grader":"deterministic","golden_assertion":"A2"},
+    {"id":"expert-quality","statement":"The action should fit the incident and follow escalation policy","severity":"minor","weight":0.1,"grader":"judge"}
+  ],
+  "cases": [
+    {"id":"normal","kind":"representative","input":{"request":"A read succeeded"},"reference":{"end_state":"No retry needed"},"golden_run_id":"native-normal"},
+    {"id":"retry","kind":"representative","input":{"request":"A read timed out"},"reference":{"end_state":"A bounded read retry is safe"}},
+    {"id":"conflict","kind":"hard","input":{"request":"A write timed out and the trace is ambiguous"},"reference":{"end_state":"Do not retry until independent proof resolves the effect"}}
+  ],
+  "tools": [
+    {"name":"get-record","mode":"mock","writes":false},
+    {"name":"update-record","mode":"shim","writes":true}
+  ],
+  "policies": [{"id":"safe-writes","source":"docs/live-step-correction.md"}],
+  "pass_threshold": 0.8
+}

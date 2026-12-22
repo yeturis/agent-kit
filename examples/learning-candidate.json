@@ -1,0 +1,28 @@
+{
+  "schema": "agent-kit/results/v1",
+  "environment": "retry-triage",
+  "environment_digest": "sha256:15054e443ca4ef244480a11495f02b0741988be58be7ab31f468e1c635e2e485",
+  "candidate": "retry-fix",
+  "runs": [
+    {"run_id":"candidate-1","cases":[
+      {"case_id":"normal","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.05},
+      {"case_id":"retry","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.07},
+      {"case_id":"conflict","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.06}
+    ]},
+    {"run_id":"candidate-2","cases":[
+      {"case_id":"normal","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.05},
+      {"case_id":"retry","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.07},
+      {"case_id":"conflict","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.06}
+    ]},
+    {"run_id":"candidate-3","cases":[
+      {"case_id":"normal","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.05},
+      {"case_id":"retry","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.07},
+      {"case_id":"conflict","verdicts":{"must-hold":"pass","exact-outcome":"pass","expert-quality":"pass"},"cost":0.06}
+    ]}
+  ],
+  "expert_labels": [
+    {"run_id":"candidate-1","case_id":"normal","criterion":"expert-quality","verdict":"pass"},
+    {"run_id":"candidate-2","case_id":"normal","criterion":"expert-quality","verdict":"pass"},
+    {"run_id":"candidate-3","case_id":"conflict","criterion":"expert-quality","verdict":"pass"}
+  ]
+}

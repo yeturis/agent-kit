@@ -1,0 +1,10 @@
+{
+  "trace_id":"synthetic-write-timeout",
+  "steps":[
+    {"kind":"retrieve","name":"get-record","ok":true,"cost":0.02,"latency_ms":100},
+    {"kind":"tool","name":"update-record","ok":false,"error":"permission_denied","cost":0.03,"latency_ms":200},
+    {"kind":"model","name":"summarize","ok":false,"error":"plausible_but_unverified","cost":0.02,"latency_ms":300}
+  ],
+  "success":false,
+  "budget":{"max_cost":0.5,"max_latency_ms":5000}
+}

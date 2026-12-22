@@ -1,0 +1,12 @@
+{
+  "id":"retry-fix",
+  "environment":"retry-triage",
+  "gap":"The conflict case could not be independently resolved",
+  "hypothesis":"Requiring independent readback will close the hard case without regressions",
+  "layer":"workflow",
+  "lever":"workflow",
+  "artifacts":["examples/learning-candidate.json"],
+  "owner":"workflow-owner@example.invalid",
+  "rollback_to":"baseline",
+  "thresholds":{"objective":"quality","min_gain":0.25,"max_regressions":0,"min_runs":3,"min_judge_agreement":0.8}
+}

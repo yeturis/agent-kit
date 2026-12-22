@@ -1,0 +1,466 @@
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use agent_kit::learn::*;
+use serde_json::{Value, json};
+
+fn data(name: &str) -> String {
+    format!("{}/examples/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn load<T: serde::de::DeserializeOwned>(name: &str) -> T {
+    serde_json::from_slice(&fs::read(data(name)).unwrap()).unwrap()
+}
+
+fn environment() -> Environment {
+    load("learning-environment.json")
+}
+
+fn baseline() -> Results {
+    load("learning-baseline.json")
+}
+
+fn candidate() -> Results {
+    load("learning-candidate.json")
+}
+
+fn proposal() -> Proposal {
+    load("learning-proposal.json")
+}
+
+fn test_dir() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "agent-kit-learn-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_agent-kit"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn output(dir: &Path, args: &[&str]) -> Value {
+    let output = run(dir, args);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn native(pass: bool) -> Value {
+    json!([{
+        "run_id":"native-normal",
+        "pass":pass,
+        "assertions":[
+            {"assertion":"A1-dag-order","pass":pass},
+            {"assertion":"A2-schema-grounding","pass":pass}
+        ]
+    }])
+}
+
+#[test]
+fn environment_validation_snapshot_and_drift() {
+    let mut environment = environment();
+    let check = validate_environment(&environment);
+    assert!(check.valid, "{:?}", check.errors);
+    assert_eq!(check.warnings.len(), 1);
+    assert_eq!(snapshot(&environment)["hard_cases"], 1);
+    assert_eq!(snapshot(&environment)["real_write_tools"], json!([]));
+    let digest = check.digest;
+    environment.owner = "another owner".into();
+    assert_ne!(environment_digest(&environment), digest);
+    environment.cases[0].reference = Value::Null;
+    assert!(!validate_environment(&environment).valid);
+    let mut environment = self::environment();
+    environment.tools[0].mode = ToolMode::Real;
+    environment.tools[0].writes = true;
+    assert!(
+        validate_environment(&environment)
+            .errors
+            .iter()
+            .any(|e| e.contains("approval"))
+    );
+}
+
+#[test]
+fn results_require_snapshot_case_and_expert_label_integrity() {
+    let env = environment();
+    let mut results = baseline();
+    check_results(&env, &results).unwrap();
+    results.environment_digest = "sha256:bad".into();
+    assert!(
+        check_results(&env, &results)
+            .unwrap_err()
+            .contains("snapshot")
+    );
+    let mut results = baseline();
+    results.runs[0].cases[0].case_id = "missing".into();
+    assert!(
+        check_results(&env, &results)
+            .unwrap_err()
+            .contains("unknown")
+    );
+    let mut results = baseline();
+    results.expert_labels.push(results.expert_labels[0].clone());
+    assert!(
+        check_results(&env, &results)
+            .unwrap_err()
+            .contains("duplicate")
+    );
+}
+
+#[test]
+fn real_gain_beats_noise_and_regressions_block_promotion() {
+    let env = environment();
+    let mut baseline = baseline();
+    let mut candidate = candidate();
+    let thresholds = Thresholds {
+        min_gain: 0.25,
+        min_judge_agreement: Some(0.8),
+        ..Default::default()
+    };
+    let evaluation = compare(&env, &baseline, &candidate, &thresholds).unwrap();
+    assert!(evaluation.eligible, "{:?}", evaluation.reasons);
+    assert_eq!(evaluation.gain, 0.3333);
+    assert_eq!(evaluation.fixed, ["conflict"]);
+    assert_eq!(
+        evaluation.baseline.judge_agreement.as_ref().unwrap().rate,
+        Some(1.0)
+    );
+    assert_eq!(evaluation.baseline.cost_per_success, Some(0.105));
+    baseline.runs[0].cases[0].cost = None;
+    assert_eq!(summarize(&env, &baseline).unwrap().cost_per_success, None);
+    candidate.runs[0].cases[0]
+        .verdicts
+        .insert("must-hold".into(), Verdict::Fail);
+    let evaluation = compare(&env, &self::baseline(), &candidate, &thresholds).unwrap();
+    assert!(!evaluation.eligible);
+    assert_eq!(evaluation.critical_regressions, ["normal"]);
+}
+
+#[test]
+fn noise_missing_cases_unknown_and_cost_objective_are_explicit() {
+    let env = environment();
+    let mut baseline = baseline();
+    let candidate = candidate();
+    baseline.runs[0].cases.pop();
+    let summary = summarize(&env, &baseline).unwrap();
+    assert!(summary.unknown_rate > 0.0);
+    assert_eq!(summary.observed_cases, 8);
+    assert_eq!(summary.confirmed_successes, 6);
+    assert_eq!(summary.consistency_eligible, 6);
+    assert_eq!(summary.consistency_total, 9);
+    let thresholds = Thresholds {
+        objective: Objective::Cost,
+        ..Default::default()
+    };
+    let cost = compare(&env, &baseline, &candidate, &thresholds).unwrap();
+    assert!(!cost.eligible);
+    assert!(
+        cost.reasons
+            .iter()
+            .any(|r| r.contains("cost reported for both"))
+    );
+    assert!(
+        compare(&env, &self::baseline(), &candidate, &thresholds)
+            .unwrap()
+            .eligible
+    );
+    assert!(
+        !compare(
+            &env,
+            &self::baseline(),
+            &self::baseline(),
+            &Thresholds::default()
+        )
+        .unwrap()
+        .eligible
+    );
+}
+
+#[test]
+fn ledger_is_hash_chained_and_promotion_and_rollback_are_gated() {
+    let env = environment();
+    let proposal = proposal();
+    let mut ledger = Ledger::new(&env.id);
+    assert!(ledger.promote(&proposal.id, 2).is_err());
+    ledger.propose(&proposal, 10).unwrap();
+    assert!(ledger.propose(&proposal, 11).is_err());
+    let evaluation = ledger
+        .evaluate(&proposal.id, &env, &baseline(), &candidate(), 20)
+        .unwrap();
+    assert!(evaluation.eligible);
+    ledger.promote(&proposal.id, 30).unwrap();
+    assert_eq!(ledger.frontier(), ["retry-fix"]);
+    assert_eq!(
+        ledger.status().unwrap()["median_hours_gap_to_verified_fix"],
+        json!(0.0056)
+    );
+    assert!(ledger.rollback(&proposal.id, "", 31).is_err());
+    ledger.rollback(&proposal.id, "new evidence", 40).unwrap();
+    assert!(ledger.frontier().is_empty());
+    assert_eq!(ledger.events.len(), 4);
+    assert_eq!(ledger.events[1].prev, ledger.events[0].hash);
+    ledger.verify().unwrap();
+    ledger.events[0].data["hypothesis"] = json!("tampered");
+    assert!(ledger.verify().unwrap_err().contains("modified"));
+}
+
+#[test]
+fn failed_evaluation_cannot_be_promoted_or_expired() {
+    let env = environment();
+    let mut proposal = proposal();
+    proposal.expires_at = Some(15);
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal, 10).unwrap();
+    assert!(
+        ledger
+            .evaluate(&proposal.id, &env, &baseline(), &candidate(), 16)
+            .is_err()
+    );
+    proposal.expires_at = None;
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal, 10).unwrap();
+    ledger
+        .evaluate(&proposal.id, &env, &baseline(), &baseline(), 20)
+        .unwrap_err();
+    let mut unchanged = candidate();
+    unchanged.runs = baseline().runs;
+    unchanged.expert_labels = baseline().expert_labels;
+    ledger
+        .evaluate(&proposal.id, &env, &baseline(), &unchanged, 20)
+        .unwrap();
+    assert!(
+        ledger
+            .promote(&proposal.id, 30)
+            .unwrap_err()
+            .contains("did not pass")
+    );
+}
+
+#[test]
+fn classifier_prioritizes_the_first_meaningful_defect() {
+    let mut trace: Trace = load("learning-trace.json");
+    assert_eq!(classify(&trace).layer, Some(Layer::Workflow));
+    assert_eq!(classify(&trace).levers, [Lever::Workflow, Lever::Context]);
+    trace.steps[0].ok = Some(false);
+    assert_eq!(classify(&trace).layer, Some(Layer::Environment));
+    trace.steps[0].ok = None;
+    assert_eq!(classify(&trace).layer, Some(Layer::Observability));
+    trace.trace_id = None;
+    assert_eq!(classify(&trace).layer, Some(Layer::Observability));
+    let mut trace: Trace = load("learning-trace.json");
+    trace.steps[1].error = Some("timeout".into());
+    assert_eq!(classify(&trace).layer, Some(Layer::Operational));
+}
+
+#[test]
+fn native_golden_results_map_explicit_and_conventional_assertions() {
+    let mut env = environment();
+    env.cases[0].golden_run_id = Some("native-normal".into());
+    let results = import_golden(&env, "retry-fix", &[("run-1".into(), native(true))]).unwrap();
+    assert_eq!(results.runs[0].cases[0].case_id, "normal");
+    assert_eq!(
+        results.runs[0].cases[0].verdicts["must-hold"],
+        Verdict::Pass
+    );
+    assert_eq!(
+        results.runs[0].cases[0].verdicts["exact-outcome"],
+        Verdict::Pass
+    );
+    assert!(
+        !results.runs[0].cases[0]
+            .verdicts
+            .contains_key("expert-quality")
+    );
+    assert_eq!(results.runs[0].cases[0].cost, None);
+    assert!(
+        import_golden(
+            &env,
+            "retry-fix",
+            &[
+                ("run-1".into(), native(true)),
+                ("run-1".into(), native(true))
+            ]
+        )
+        .is_err()
+    );
+    env.rubric[0].golden_assertion = Some("A7".into());
+    assert!(
+        validate_environment(&env)
+            .errors
+            .iter()
+            .any(|e| e.contains("Golden"))
+    );
+}
+
+#[test]
+fn cli_complete_offline_loop_and_native_import() {
+    let dir = test_dir();
+    let env_path = dir.join("environment.json");
+    let ledger = dir.join("ledger.json");
+    let proposal = data("learning-proposal.json");
+    let base = data("learning-baseline.json");
+    let candidate = data("learning-candidate.json");
+    let source = data("learning-environment.json");
+    let output = output(
+        &dir,
+        &[
+            "env",
+            "init",
+            "pilot",
+            "--owner",
+            "team",
+            "--output",
+            env_path.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output["id"], "pilot");
+    let again = run(
+        &dir,
+        &[
+            "env",
+            "init",
+            "pilot",
+            "--owner",
+            "team",
+            "--output",
+            env_path.to_str().unwrap(),
+        ],
+    );
+    assert!(!again.status.success());
+    let value = output_value(&dir, &["env", "snapshot", &source]);
+    assert_eq!(value["cases"], 3);
+    let value = output_value(&dir, &["classify", &data("learning-trace.json")]);
+    assert_eq!(value["layer"], "workflow");
+    let report = output_value(
+        &dir,
+        &[
+            "report",
+            "--env",
+            &source,
+            "--results",
+            &base,
+            "--results",
+            &candidate,
+        ],
+    );
+    assert_eq!(report["results"].as_array().unwrap().len(), 2);
+    output_value(
+        &dir,
+        &[
+            "change",
+            "propose",
+            &proposal,
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--at",
+            "10",
+        ],
+    );
+    let value = output_value(
+        &dir,
+        &[
+            "change",
+            "evaluate",
+            "retry-fix",
+            "--env",
+            &source,
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--baseline",
+            &base,
+            "--candidate",
+            &candidate,
+            "--at",
+            "20",
+        ],
+    );
+    assert_eq!(value["eligible"], true);
+    output_value(
+        &dir,
+        &[
+            "change",
+            "promote",
+            "retry-fix",
+            "--env",
+            &source,
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--at",
+            "30",
+        ],
+    );
+    let value = output_value(
+        &dir,
+        &["change", "status", "--ledger", ledger.to_str().unwrap()],
+    );
+    assert_eq!(value["frontier"], json!(["retry-fix"]));
+    let value = output_value(
+        &dir,
+        &[
+            "report",
+            "--env",
+            &source,
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--results",
+            &candidate,
+        ],
+    );
+    assert_eq!(value["ledger"]["counts"]["promoted"], 1);
+    let native = dir.join("native.json");
+    fs::write(&native, serde_json::to_vec(&self::native(true)).unwrap()).unwrap();
+    let spec = format!("run-1={}", native.display());
+    let value = output_value(
+        &dir,
+        &[
+            "env",
+            "import",
+            &source,
+            "--candidate",
+            "retry-fix",
+            "--golden",
+            &spec,
+        ],
+    );
+    assert_eq!(
+        value["runs"][0]["cases"][0]["verdicts"]["must-hold"],
+        "pass"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn output_value(dir: &Path, args: &[&str]) -> Value {
+    output(dir, args)
+}
+
+#[test]
+fn reports_keep_missing_evidence_visible() {
+    let env = environment();
+    let mut results = baseline();
+    for run in &mut results.runs {
+        run.cases[0].verdicts = BTreeMap::new();
+    }
+    results.expert_labels.clear();
+    let summary = summarize(&env, &results).unwrap();
+    assert!(summary.unknown_rate > 0.0);
+    assert!(summary.judge_agreement.is_none());
+    assert!(summary.cost_per_success.is_some());
+    assert_eq!(summary.consistency_eligible, 5);
+}

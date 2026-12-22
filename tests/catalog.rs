@@ -5,7 +5,7 @@ fn bundled_catalog_is_valid_and_names_every_public_kit() {
     let catalog = Catalog::bundled();
     catalog.validate().unwrap();
     assert_eq!(catalog.plugins.len(), 13);
-    assert_eq!(catalog.contracts.len(), 9);
+    assert_eq!(catalog.contracts.len(), 12);
     assert_eq!(catalog.roadmap.len(), 2);
 }
 
@@ -55,6 +55,10 @@ fn every_plugin_has_a_consumable_game_plan() {
     );
     assert_eq!(
         catalog.plan("improve-evals").unwrap().steps[0].plugin,
+        "agent-golden-eval"
+    );
+    assert_eq!(
+        catalog.plan("learning-loop").unwrap().steps[0].plugin,
         "agent-golden-eval"
     );
     assert!(
