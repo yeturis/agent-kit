@@ -10,17 +10,19 @@ rubric, deployment policy, or release gate.
 
 ```sh
 agent-kit live --example
-agent-kit live init --config examples/live-eval.json --state target/live-state.json
-agent-kit live ingest --state target/live-state.json --input examples/live-events.ndjson
-agent-kit live status --state target/live-state.json
-agent-kit live approve live-pro-timeout --state target/live-state.json --env examples/learning-environment.json --owner workflow-owner@example.invalid
+mkdir -p target/agent-kit-live
+cp examples/learning-environment.json target/agent-kit-live/environment.json
+agent-kit live init --config examples/live-eval.json --state target/agent-kit-live/state.json
+agent-kit live ingest --state target/agent-kit-live/state.json --input examples/live-events.ndjson
+agent-kit live status --state target/agent-kit-live/state.json
+agent-kit live approve live-pro-timeout --state target/agent-kit-live/state.json --env target/agent-kit-live/environment.json --owner workflow-owner@example.invalid
 ```
 
-The example is synthetic. The approval example above would modify the checked-in
-environment if run literally; copy it to a scratch file before approving.
-`init` refuses to overwrite state. `ingest` accepts a single JSON object, an
-array, NDJSON, or `--input -` for stdin. A state file is scoped to one
-environment, feature, release and owner. Use a new state for another release.
+The example is synthetic. The approval command modifies only the ignored
+scratch copy under `target/`. `init` refuses to overwrite state. `ingest`
+accepts a single JSON object, an array, NDJSON, or `--input -` for stdin. A
+state file is scoped to one environment, feature, release and owner. Use a new
+state for another release.
 `live configure --config new.json --state state.json` can change sampling,
 thresholds and budgets; it refuses to change the feature, release, owner,
 environment, cohort keys, window, retention or active cohort capacity.
@@ -144,8 +146,8 @@ Failed events with `case` evidence propose hard cases in the state. The
 configured owner must approve each one:
 
 ```sh
-agent-kit live approve live-trace-123 --state state.json --env environment.json --owner owner@example.invalid
-agent-kit live reject live-trace-123 --state state.json --owner owner@example.invalid --reason "not representative"
+agent-kit live approve live-trace-123 --state target/agent-kit-live/state.json --env target/agent-kit-live/environment.json --owner owner@example.invalid
+agent-kit live reject live-trace-123 --state target/agent-kit-live/state.json --owner owner@example.invalid --reason "not representative"
 ```
 
 Approval adds a hard case to the environment and marks the proposal approved.

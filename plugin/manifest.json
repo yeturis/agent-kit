@@ -1,8 +1,28 @@
 {
   "name": "agent-kit",
   "version": "0.1.0",
-  "description": "Discover agent plugins and their objectives, contracts, and ordered game plans.",
-  "commands": ["catalog", "list", "show", "guide", "plan", "recommend", "install", "flow", "loop"],
+  "description": "Verify agent work and improve it with owned evals, shared contracts, and independent plugins.",
+  "commands": [
+    "catalog",
+    "list",
+    "contracts",
+    "roadmap",
+    "guides",
+    "plans",
+    "validate",
+    "show",
+    "guide",
+    "plan",
+    "recommend",
+    "install",
+    "flow",
+    "loop",
+    "env",
+    "classify",
+    "report",
+    "change",
+    "live"
+  ],
   "entrypoint": "agent-kit",
-  "network": false
+  "network": true
 }

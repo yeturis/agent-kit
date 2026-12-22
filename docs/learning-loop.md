@@ -153,10 +153,11 @@ criterion severity and weight, case kind, tool mode, pass threshold, repeat
 count, allowed regressions, minimum quality gain, maximum cost per success and
 minimum expert/judge agreement. `agent-golden-eval` separately supports live
 OpenTelemetry ingestion, rolling case selection and configurable drift
-thresholds. The opt-in `agent-kit live` controller now adapts judge sampling,
+thresholds. The opt-in `agent-kit live` controller adapts judge sampling,
 detects cohort drift and proposes sanitized hard cases. It never rewrites
-rubrics or release gates. See [live evaluation](live-evaluation.md) for the
-implemented contract.
+rubrics or release gates, starts an OTLP HTTP collector, or supplies a hosted
+judge. `agent-golden-eval serve` is a separate plugin command. See
+[live evaluation](live-evaluation.md) for the implemented contract.
 
 - Record feature and release IDs, cohort and eligible trace denominator; keep
   a deterministic baseline and a held-back regression suite. Compare like
@@ -170,8 +171,8 @@ implemented contract.
   sample for the configured boost period and emit an alert. Failed events with
   explicitly supplied sanitized evidence can propose cases. Keep a sample floor
   and a cap, an evidence window, a cooldown and an owner review for rubric or
-  threshold changes. Never replace the
-  regression suite or silently lower the promotion bar.
+  threshold changes. Never replace the regression suite or silently lower the
+  promotion bar.
 - Do not repeat writes during replay. Use mocks, shims or read-only checks;
   production outcomes are observations, not permission to retry.
 
@@ -180,7 +181,7 @@ supports filters and sampling for production traces; [Langfuse](https://langfuse
 supports live rules, filters and sampling; [Arize Phoenix](https://arize.com/docs/phoenix)
 supports live project evaluators and promotes failed runs to datasets;
 [Evidently](https://docs.evidentlyai.com/metrics/preset_data_drift) documents
-data drift against a reference dataset. The novel combination to validate is
+data drift against a reference dataset. The combination described here is
 the governed adaptation loop: coverage- and defect-driven sampling, auditable
 case proposals, and approval before a rubric or release gate changes.
 

@@ -3,7 +3,7 @@ name = "agent-kit"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Discover agent plugins and shared contracts in one Rust CLI"
+description = "Verify agent work and improve it with owned evals and independent plugins"
 license = "MIT"
 publish = false
 
