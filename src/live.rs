@@ -66,6 +66,8 @@ pub struct Sampling {
     pub judge_budget: usize,
     #[serde(default)]
     pub representative_reserve: Option<usize>,
+    #[serde(default)]
+    pub coverage_reserve: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -86,6 +88,8 @@ pub struct Config {
     #[serde(default)]
     pub cohort_keys: Vec<String>,
     pub sampling: Sampling,
+    #[serde(default)]
+    pub coverage_floor_per_cohort: usize,
     #[serde(default = "default_window")]
     pub window_seconds: u64,
     #[serde(default = "default_retention")]
@@ -175,6 +179,24 @@ impl Config {
         {
             return Err("representative_reserve exceeds judge_budget".into());
         }
+        if self
+            .sampling
+            .coverage_reserve
+            .is_some_and(|reserve| reserve > self.sampling.judge_budget)
+        {
+            return Err("coverage_reserve exceeds judge_budget".into());
+        }
+        if self.reserve().saturating_add(self.coverage_reserve()) > self.sampling.judge_budget {
+            return Err("representative and coverage reserves exceed judge_budget".into());
+        }
+        if self.coverage_floor_per_cohort == 0
+            && self
+                .sampling
+                .coverage_reserve
+                .is_some_and(|reserve| reserve > 0)
+        {
+            return Err("coverage_reserve requires coverage_floor_per_cohort".into());
+        }
         if self.window_seconds == 0
             || self.retention_windows == 0
             || self.min_observations == 0
@@ -231,6 +253,17 @@ impl Config {
         self.sampling
             .representative_reserve
             .unwrap_or(self.sampling.judge_budget / 10)
+    }
+
+    pub fn coverage_reserve(&self) -> usize {
+        if self.coverage_floor_per_cohort == 0 {
+            return 0;
+        }
+        self.sampling.coverage_reserve.unwrap_or_else(|| {
+            self.sampling
+                .judge_budget
+                .min((self.sampling.judge_budget / 10).max(1))
+        })
     }
 }
 
@@ -350,6 +383,10 @@ pub struct Counts {
     pub judge_selected: u64,
     pub representative_judge: u64,
     pub targeted_judge: u64,
+    #[serde(default)]
+    pub coverage_candidates: u64,
+    #[serde(default)]
+    pub coverage_judge: u64,
     pub judge_budget_skipped: u64,
     pub judge_missing_input: u64,
     pub judge_passed: u64,
@@ -376,6 +413,8 @@ impl Counts {
         update(&mut self.judge_selected, other.judge_selected);
         update(&mut self.representative_judge, other.representative_judge);
         update(&mut self.targeted_judge, other.targeted_judge);
+        update(&mut self.coverage_candidates, other.coverage_candidates);
+        update(&mut self.coverage_judge, other.coverage_judge);
         update(&mut self.judge_budget_skipped, other.judge_budget_skipped);
         update(&mut self.judge_missing_input, other.judge_missing_input);
         update(&mut self.judge_passed, other.judge_passed);
@@ -490,8 +529,11 @@ pub struct Decision {
     pub representative: bool,
     pub target_candidate: bool,
     pub targeted: bool,
+    pub coverage_candidate: bool,
+    pub coverage_floor_met: bool,
     pub boosted: bool,
     pub judge: String,
+    pub judge_reason: Option<String>,
     pub judge_verdict: Option<Outcome>,
     pub judge_error: Option<String>,
     pub proposal: Option<String>,
@@ -855,8 +897,11 @@ impl State {
                 representative: false,
                 target_candidate: false,
                 targeted: false,
+                coverage_candidate: false,
+                coverage_floor_met: false,
                 boosted: false,
                 judge: "duplicate".into(),
+                judge_reason: None,
                 judge_verdict: None,
                 judge_error: None,
                 proposal: None,
@@ -917,16 +962,28 @@ impl State {
                 &event.id,
                 target_rate,
             );
+        let prior_counts = self.windows.get(&window).and_then(|current| {
+            if cohort.is_empty() {
+                Some(&current.global)
+            } else {
+                current.cohorts.get(&cohort_id).map(|value| &value.counts)
+            }
+        });
+        let prior_judged = prior_counts.map_or(0, |counts| counts.judge_selected);
+        let coverage_candidate = self.config.coverage_floor_per_cohort > 0
+            && prior_judged < self.config.coverage_floor_per_cohort as u64;
         let mut delta = Counts {
             eligible: 1,
             representative: u64::from(representative),
             targeted: u64::from(targeted),
+            coverage_candidates: u64::from(coverage_candidate),
             ..Counts::default()
         };
         outcome_delta(event.outcome, &mut delta);
         let mut judge_verdict = None;
         let mut judge_error = None;
-        let judge = if !representative && !targeted {
+        let mut judge_reason = None;
+        let judge = if !representative && !targeted && !coverage_candidate {
             "not_sampled".into()
         } else if event.judge_input.is_none() {
             delta.judge_missing_input = 1;
@@ -935,13 +992,32 @@ impl State {
             let counts = self.windows.entry(window).or_default();
             let used = counts.global.judge_selected as usize;
             let reserve = self.config.reserve();
+            let coverage_reserve = self.config.coverage_reserve();
+            let representative_limit = if reserve > 0 {
+                reserve
+            } else {
+                self.config
+                    .sampling
+                    .judge_budget
+                    .saturating_sub(coverage_reserve)
+                    + (counts.global.coverage_judge as usize).min(coverage_reserve)
+            };
             let representative_available = representative
                 && (reserve == 0 || counts.global.representative_judge < reserve as u64)
-                && used < self.config.sampling.judge_budget;
-            let targeted_limit = self.config.sampling.judge_budget.saturating_sub(reserve)
-                + (counts.global.representative_judge as usize).min(reserve);
+                && used < representative_limit;
+            let targeted_limit = self
+                .config
+                .sampling
+                .judge_budget
+                .saturating_sub(reserve)
+                .saturating_sub(coverage_reserve)
+                + (counts.global.representative_judge as usize).min(reserve)
+                + (counts.global.coverage_judge as usize).min(coverage_reserve);
             let targeted_available = targeted && used < targeted_limit;
-            let available = representative_available || targeted_available;
+            let coverage_available = coverage_candidate
+                && counts.global.coverage_judge < coverage_reserve as u64
+                && used < self.config.sampling.judge_budget;
+            let available = representative_available || targeted_available || coverage_available;
             if !available {
                 delta.judge_budget_skipped = 1;
                 "budget_exhausted".into()
@@ -949,8 +1025,13 @@ impl State {
                 delta.judge_selected = 1;
                 if representative_available {
                     delta.representative_judge = 1;
-                } else {
+                    judge_reason = Some("representative".into());
+                } else if targeted_available {
                     delta.targeted_judge = 1;
+                    judge_reason = Some("targeted".into());
+                } else {
+                    delta.coverage_judge = 1;
+                    judge_reason = Some("coverage".into());
                 }
                 if let Some(judge) = judge {
                     match judge(event) {
@@ -998,8 +1079,13 @@ impl State {
             representative,
             target_candidate: is_target,
             targeted,
+            coverage_candidate,
+            coverage_floor_met: self.config.coverage_floor_per_cohort > 0
+                && prior_judged + delta.judge_selected
+                    >= self.config.coverage_floor_per_cohort as u64,
             boosted,
             judge,
+            judge_reason,
             judge_verdict,
             judge_error,
             proposal,
@@ -1071,9 +1157,17 @@ impl State {
     pub fn status(&self) -> Result<Value, String> {
         self.validate()?;
         let current = self.watermark.and_then(|index| self.windows.get(&index));
+        let coverage = current.map(|window| {
+            let floor = self.config.coverage_floor_per_cohort as u64;
+            if self.config.cohort_keys.is_empty() {
+                vec![json!({"cohort":{},"selected":window.global.judge_selected,"floor":floor,"met":floor > 0 && window.global.judge_selected >= floor})]
+            } else {
+                window.cohorts.values().map(|cohort| json!({"cohort":cohort.cohort,"selected":cohort.counts.judge_selected,"floor":floor,"met":floor > 0 && cohort.counts.judge_selected >= floor})).collect::<Vec<_>>()
+            }
+        }).unwrap_or_default();
         let proposals = self.proposals.values().map(|p| json!({"id":p.id,"event":p.event,"created_at":p.created_at,"cohort":p.cohort,"status":p.status,"reviewer":p.reviewer,"reason":p.reason})).collect::<Vec<_>>();
         Ok(
-            json!({"environment":self.config.environment,"feature":self.config.feature,"release":self.config.release,"watermark":self.watermark,"current":current,"rolling":self.rolling,"boosts":self.boosts,"alerts":self.alerts,"proposals":proposals}),
+            json!({"environment":self.config.environment,"feature":self.config.feature,"release":self.config.release,"watermark":self.watermark,"current":current,"rolling":self.rolling,"boosts":self.boosts,"alerts":self.alerts,"proposals":proposals,"coverage":coverage}),
         )
     }
 }

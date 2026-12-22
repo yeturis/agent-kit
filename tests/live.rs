@@ -154,6 +154,8 @@ fn representative_reserve_and_targeted_budget_do_not_starve_each_other() {
     config.sampling.targeted = 1.0;
     config.sampling.judge_budget = 3;
     config.sampling.representative_reserve = Some(1);
+    config.coverage_floor_per_cohort = 0;
+    config.sampling.coverage_reserve = None;
     let mut state = State::new(config).unwrap();
     assert_eq!(
         ingest(&mut state, &event("a", 1, "pro", Outcome::Pass)).judge,
@@ -292,6 +294,85 @@ fn judge_failure_can_propose_a_case_and_prior_cohort_baseline_wins() {
             .consecutive,
         0
     );
+}
+
+#[test]
+fn usage_floor_selects_quiet_cohorts_without_growing_with_traffic() {
+    let mut config = config();
+    config.sampling.representative = 0.0;
+    config.sampling.targeted = 0.0;
+    config.sampling.representative_reserve = Some(0);
+    config.sampling.judge_budget = 20;
+    config.sampling.coverage_reserve = Some(10);
+    config.coverage_floor_per_cohort = 2;
+    let mut state = State::new(config).unwrap();
+    for (index, cohort) in ["pro", "pro", "pro", "free"].iter().enumerate() {
+        let decision = ingest(
+            &mut state,
+            &event(&format!("e{index}"), index as u64, cohort, Outcome::Pass),
+        );
+        if index < 2 {
+            assert!(decision.coverage_candidate);
+            assert_eq!(decision.judge_reason.as_deref(), Some("coverage"));
+        } else if index == 2 {
+            assert!(!decision.coverage_candidate);
+            assert_eq!(decision.judge, "not_sampled");
+        } else {
+            assert!(decision.coverage_candidate);
+            assert_eq!(decision.judge_reason.as_deref(), Some("coverage"));
+        }
+    }
+    assert_eq!(state.rolling.global.coverage_judge, 3);
+    assert_eq!(state.rolling.global.coverage_candidates, 3);
+    let status = state.status().unwrap();
+    let coverage = status["coverage"].as_array().unwrap();
+    assert!(
+        coverage
+            .iter()
+            .any(|item| item["cohort"]["tier"] == "pro" && item["met"] == true)
+    );
+    assert!(
+        coverage
+            .iter()
+            .any(|item| item["cohort"]["tier"] == "free" && item["met"] == false)
+    );
+}
+
+#[test]
+fn usage_coverage_is_bounded_and_does_not_consume_targeted_capacity() {
+    let mut config = config();
+    config.sampling.representative = 0.0;
+    config.sampling.targeted = 1.0;
+    config.sampling.representative_reserve = Some(0);
+    config.sampling.judge_budget = 3;
+    config.sampling.coverage_reserve = Some(1);
+    config.coverage_floor_per_cohort = 2;
+    let mut state = State::new(config).unwrap();
+    assert_eq!(
+        ingest(&mut state, &event("a", 1, "pro", Outcome::Pass))
+            .judge_reason
+            .as_deref(),
+        Some("coverage")
+    );
+    assert_eq!(
+        ingest(&mut state, &event("b", 2, "free", Outcome::Pass)).judge,
+        "budget_exhausted"
+    );
+    assert_eq!(
+        ingest(&mut state, &event("c", 3, "pro", Outcome::Fail))
+            .judge_reason
+            .as_deref(),
+        Some("targeted")
+    );
+    assert_eq!(
+        ingest(&mut state, &event("d", 4, "pro", Outcome::Fail))
+            .judge_reason
+            .as_deref(),
+        Some("targeted")
+    );
+    assert_eq!(state.rolling.global.judge_selected, 3);
+    assert_eq!(state.rolling.global.coverage_judge, 1);
+    assert_eq!(state.rolling.global.targeted_judge, 2);
 }
 
 #[test]

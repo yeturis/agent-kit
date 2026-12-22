@@ -60,7 +60,9 @@ See [the learning loop contract and walkthrough](docs/learning-loop.md) for the 
 `agent-kit live` is an opt-in, stateful controller for one feature release. It
 ingests JSON or NDJSON events, keeps global and cohort failure rates, samples
 representative and targeted traces under a judge budget, and boosts targeted
-sampling when a cohort degrades across configured windows. Failed events can
+sampling when a cohort degrades across configured windows. A usage-based
+coverage floor gives quiet cohorts a minimum judge sample without increasing
+coverage spend for busy stable cohorts. Failed events can
 propose sanitized hard cases; only the configured environment owner can approve
 them. The controller never changes rubrics or release gates, and it does not
 dispatch tool writes.

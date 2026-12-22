@@ -38,6 +38,8 @@ See [the example](../examples/live-eval.json).
 | `sampling.targeted` | Hash rate for explicit failures, errors, escalations and unseen tool paths |
 | `sampling.judge_budget` | Hard maximum selections per window, global across cohorts |
 | `sampling.representative_reserve` | Optional budget reserved for representative samples; default one tenth of the budget, rounded down |
+| `coverage_floor_per_cohort` | Optional minimum judge selections per cohort per window; zero disables usage-based coverage |
+| `sampling.coverage_reserve` | Optional global budget cap for coverage-only selections; defaults to one tenth of the budget (at least one when budget exists) when a coverage floor is configured |
 | `window_seconds`, `retention_windows` | Event-time windows and retained window count, including the latest window |
 | `min_observations` | Minimum known outcomes per window for drift; unknowns are not failures |
 | `alert_after_windows` | Consecutive windows above the configured delta; must not exceed retention |
@@ -56,6 +58,14 @@ can still use targeted capacity. With reserve zero, sampling shares the full
 budget without a guarantee for either class. When budget is exhausted the
 decision reports `budget_exhausted`; missing judge input reports
 `missing_judge_input`. Neither is treated as a pass.
+
+Coverage is usage-based: each new cohort receives up to its floor of judge
+selections, then stops receiving extra coverage-only samples for that window.
+Representative and targeted selections already count toward the floor.
+Coverage-only selections cannot use more than their reserved budget; if
+traffic exceeds that budget, skipped coverage is reported. The fixed
+representative sample remains separate from this biased coverage sample.
+Busy stable cohorts therefore do not consume the whole coverage budget.
 
 ## Event format
 
@@ -155,3 +165,11 @@ per window, not in monetary units, and selected traces are not a guarantee
 that a host judge succeeded. Sampling is not an unbiased estimate for the
 targeted subset; use the fixed representative subset for comparisons and
 report skipped evidence separately.
+
+## Related prior art
+
+[Arize Phoenix](https://arize.com/docs/phoenix) turns failed production runs
+into dataset examples. [OpenTelemetry's adaptive tail sampling processor](https://explorer.opentelemetry.io/collector/components/contrib/adaptivetailsamplingprocessor)
+supports adaptive trace sampling. Agent Kit combines usage-based coverage
+floors, defect-driven sampling and owner-approved case proposals; this is
+an integration choice, not a claim that either underlying capability is new.
