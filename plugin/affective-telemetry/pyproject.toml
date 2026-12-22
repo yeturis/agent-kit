@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-affective-telemetry"
+version = "0.1.0"
+description = "Optional Python SDK for model-side agent decision telemetry"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+keywords = ["agents", "telemetry", "evaluation", "sdk", "safety"]
+
+[project.optional-dependencies]
+model = ["torch>=2.2", "transformers>=4.51,<5"]
+
+[project.urls]
+Repository = "https://github.com/yeturis/agent-kit"
+Documentation = "https://github.com/yeturis/agent-kit/tree/main/plugin/affective-telemetry"
+
+[project.scripts]
+agent-affective-telemetry-adapter = "agent_affective_telemetry:main"
+
+[tool.setuptools]
+py-modules = ["agent_affective_telemetry", "adapter"]

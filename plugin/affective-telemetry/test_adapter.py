@@ -1,6 +1,9 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import adapter
+import agent_affective_telemetry as sdk
 
 
 class AdapterTests(unittest.TestCase):
@@ -29,6 +32,27 @@ class AdapterTests(unittest.TestCase):
             adapter.validate_directions({"names": ["a"], "vectors": [[float("nan")]]})
         with self.assertRaisesRegex(ValueError, "unique"):
             adapter.validate_directions({"names": ["a", "a"], "vectors": [[1], [2]]})
+
+    def test_sdk_captures_with_host_model_without_returning_prompt(self):
+        model = SimpleNamespace(config=SimpleNamespace(num_hidden_layers=3, hidden_size=2))
+        generic = {"model_id": "model", "layer": 1, "names": ["g"], "vectors": [[1, 0]]}
+        affect = {"model_id": "model", "layer": 1, "extractor_version": "contrastive-v1", "names": ["a"], "vectors": [[0, 1]]}
+        with patch.object(adapter, "hidden", return_value=[3, 4]):
+            instance = sdk.TelemetryAdapter("model", model=model, tokenizer=object(), device="cpu", layer=1, directions=affect, generic_directions=generic)
+            capture = instance.capture({"run_id": "r", "step_id": "s", "action_id": "a", "prompt": "private"})
+        self.assertEqual(capture["schema"], sdk.CAPTURE_SCHEMA)
+        self.assertAlmostEqual(capture["generic"]["values"][0], 0.6)
+        self.assertAlmostEqual(capture["affect"]["values"][0], 0.8)
+        self.assertNotIn("prompt", capture)
+
+    def test_sdk_replay_keeps_labels_separate(self):
+        capture = {"schema": sdk.CAPTURE_SCHEMA}
+        label = {"verdict": "unknown"}
+        result = sdk.replay([sdk.replay_step(capture, label)], synthetic=True)
+        self.assertEqual(result["schema"], sdk.REPLAY_SCHEMA)
+        self.assertEqual(result["steps"][0]["capture"], capture)
+        self.assertEqual(result["steps"][0]["label"], label)
+        self.assertNotIn("label", capture)
 
 
 if __name__ == "__main__":

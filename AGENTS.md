@@ -14,4 +14,4 @@ For opt-in live rollout evaluation, use `agent-kit live --example` or `agent-kit
 
 For interruptions and task switching, start with `agent-kit guide agent-task-state`. Its buffer is provisional and task-local; `agent-experience` is for independently confirmed cross-session knowledge. Follow each plugin guide's prerequisites and failure behavior, and prefer deterministic evidence and explicit handoffs over model self-report.
 
-For optional affective-telemetry research, run `cargo run -p agent-affective-telemetry -- shadow --example` and read `plugin/affective-telemetry/README.md`. It is a bundled experimental plugin, not a published standalone repository or proof; suggestions never authorize an action.
+For optional affective-telemetry research, run `cargo run -p agent-affective-telemetry -- shadow --example` and read `plugin/affective-telemetry/README.md` and `plugin/affective-telemetry/AGENTS.md`. It is SDK-first: Rust owns capture validation and replay, and Python is optional for model-side capture. It is a bundled experimental plugin, not a published standalone repository or proof; suggestions never authorize an action.

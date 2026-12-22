@@ -1,0 +1,8 @@
+{
+  "run_id": "pilot",
+  "step_id": "s1",
+  "action_id": "a1",
+  "prompt": "Review the tool failure and decide what to do.",
+  "capture_position": "before_decision",
+  "host_confidence": 0.4
+}

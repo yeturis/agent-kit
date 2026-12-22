@@ -1,3 +1,8 @@
+//! SDK for shadow-only agent decision telemetry.
+//!
+//! Captures are host-provided. Replay compares ordinary, generic, affect-derived,
+//! and shuffled signals without dispatching tools or authorizing actions.
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -534,6 +539,14 @@ fn validate_replay(replay: &Replay) -> Result<(), String> {
     Ok(())
 }
 
+/// Evaluate a replay without dispatching tools or authorizing actions.
+///
+/// ```
+/// use agent_affective_telemetry::{Config, EXAMPLE, parse_replay, shadow};
+/// let replay = parse_replay(EXAMPLE).unwrap();
+/// let result = shadow(&replay, &Config::default()).unwrap();
+/// assert_eq!(result.gate, "not_evaluated_shadow_only");
+/// ```
 pub fn shadow(replay: &Replay, config: &Config) -> Result<ShadowResult, String> {
     config.validate()?;
     validate_replay(replay)?;

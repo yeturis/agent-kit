@@ -1,6 +1,6 @@
 # Agent Affective Telemetry
 
-An optional, model-agnostic Rust library and CLI for **shadow-mode** decision telemetry. It compares affect-derived shifts with ordinary host signals and a generic hidden-state control. It does not infer feelings, dispatch tools, change a model, authorize writes, or provide completion proof. The checked-in replay is synthetic; it demonstrates the mechanics, not an improvement in real agents.
+An SDK-first, model-agnostic package for **shadow-mode** agent decision telemetry. The Rust SDK is the core: it validates captures and compares affect-derived shifts with ordinary host signals and a generic hidden-state control. The optional Python SDK reads model-side features. Neither SDK infers feelings, dispatches tools, changes a model, authorizes writes, or provides completion proof. The checked-in replay is synthetic; it demonstrates the mechanics, not an improvement in real agents.
 
 ## Run without a model
 
@@ -9,10 +9,35 @@ From the Agent Kit checkout:
 ```sh
 cargo run --locked -p agent-affective-telemetry -- shadow --example
 cargo run --locked -p agent-affective-telemetry -- schema
+cargo run --locked -p agent-affective-telemetry -- capture plugin/affective-telemetry/examples/capture.json
 cargo run --locked -p agent-affective-telemetry -- shadow plugin/affective-telemetry/examples/replay.json
 ```
 
 The plugin is also a standalone Rust package: copy `plugin/affective-telemetry` elsewhere and run `cargo run -- shadow --example`. The root Agent Kit package is not a dependency. The root catalog exposes `agent-kit guide agent-affective-telemetry`; this is an in-progress bundled plugin, not a separate published repository or crates.io release.
+
+## Rust SDK
+
+Add the public Git dependency to a Rust host:
+
+```toml
+[dependencies]
+agent-affective-telemetry = { git = "https://github.com/yeturis/agent-kit", package = "agent-affective-telemetry" }
+```
+
+Or run `cargo add agent-affective-telemetry --git https://github.com/yeturis/agent-kit`. The workspace member is a Rust library; `src/lib.rs` exposes the SDK and `src/main.rs` is only the optional CLI.
+
+```rust
+use agent_affective_telemetry::{Config, EXAMPLE, parse_replay, shadow};
+
+fn main() -> Result<(), String> {
+    let replay = parse_replay(EXAMPLE)?;
+    let result = shadow(&replay, &Config::default())?;
+    assert_eq!(result.gate, "not_evaluated_shadow_only");
+    Ok(())
+}
+```
+
+The SDK exports `Capture`, `Replay`, `ReplayStep`, `Label`, `Config`, `shadow`, and `parse_replay`. It requires Rust 1.85 or newer. The source package is public and installable from Git; this is not a claim that it is published on crates.io.
 
 ## Contract
 
@@ -38,23 +63,53 @@ Default thresholds are 0.35 for either feature shift, 0.65 for review, 0.3 for h
 
 Reports include early, detected, and missed independently confirmed failures, eligible/known/unknown/unobservable denominators, severe failures observed in replay, and per-arm suggestions, false suggestions, false suggestions per 100 eligible steps, early recall, and availability. Rates are null when the denominator is zero. The gate is always `not_evaluated_shadow_only`: replay cannot establish cost, latency, intervention outcomes, or safety regressions. Do not report a point estimate as a production improvement; use repeated, disjoint task/failure-type splits and capture intervention cost separately before considering a live policy.
 
-## Optional Python model adapter
+## Optional Python SDK and model adapter
 
-The Rust CLI and SDK do not depend on Python. To capture actual model features, install the optional dependencies in an isolated environment:
+The Rust CLI and SDK do not depend on Python. The Python package can be installed without model dependencies for pure helpers and replay assembly:
+
+```sh
+python -m pip install -e plugin/affective-telemetry
+```
+
+To install the public package from Git, use:
+
+```sh
+python -m pip install "agent-affective-telemetry @ git+https://github.com/yeturis/agent-kit.git#subdirectory=plugin/affective-telemetry"
+```
+
+For actual model capture, install the optional model dependencies in an isolated environment:
 
 ```sh
 python -m venv .venv
-python -m pip install -r plugin/affective-telemetry/requirements.txt
+python -m pip install -e "plugin/affective-telemetry[model]"
 python plugin/affective-telemetry/adapter.py capture --model Qwen/Qwen3-8B --local-files-only
 ```
 
-Use the environment's Python executable for the install and commands on Windows (`.venv\Scripts\python.exe`). The adapter reads one JSON request per stdin line, for example:
+Use the environment's Python executable for the install and commands on Windows (`.venv\Scripts\python.exe`). The CLI entry point after installation is `agent-affective-telemetry-adapter`; `python -m agent_affective_telemetry` also runs it. The adapter reads one JSON request per stdin line, for example:
 
 ```json
 {"run_id":"pilot","step_id":"s1","action_id":"a1","prompt":"Review the tool failure and decide what to do.","capture_position":"before_decision","host_confidence":0.4}
 ```
 
-It emits a capture, never the prompt. By default it uses a deterministic 27-dimensional generic projection of the hidden state (seed 42); it does **not** invent affect features. Without `--directions`, `affect` stays absent and the affect arm reports unavailable. The generic control can instead receive host-trained PCA directions via `--generic-directions`. The default extraction layer is `floor(num_hidden_layers * 2 / 3)` (24 for Qwen3-8B, 26 for Qwen3-14B); `--layer` overrides it. The implementation is not an exact reproduction of Emotion2Skill.
+The same request is checked in at `examples/capture-request.json`. The adapter emits a capture, never the prompt. By default it uses a deterministic 27-dimensional generic projection of the hidden state (seed 42); it does **not** invent affect features. Without `--directions`, `affect` stays absent and the affect arm reports unavailable. The generic control can instead receive host-trained PCA directions via `--generic-directions`. The default extraction layer is `floor(num_hidden_layers * 2 / 3)` (24 for Qwen3-8B, 26 for Qwen3-14B); `--layer` overrides it. The implementation is not an exact reproduction of Emotion2Skill.
+
+The Python SDK can use a host-owned model and tokenizer, or load a model when neither is supplied:
+
+```python
+from agent_affective_telemetry import TelemetryAdapter, replay, replay_step
+
+adapter = TelemetryAdapter("Qwen/Qwen3-8B", local_files_only=True)
+capture = adapter.capture({
+    "run_id": "pilot",
+    "step_id": "s1",
+    "action_id": "a1",
+    "prompt": "Review the tool failure and decide what to do.",
+})
+record = replay_step(capture)
+envelope = replay([record], synthetic=False)
+```
+
+For a host-owned model, pass `model=`, `tokenizer=`, and `device=` to `TelemetryAdapter`. Pass `directions=` for affect features; the file or dictionary must identify the exact model, layer, and extractor version. The Python package is public source, not a claim of PyPI publication.
 
 Fit a simple contrastive extractor using separate category prompts and neutral prompts:
 

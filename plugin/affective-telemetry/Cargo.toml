@@ -5,6 +5,11 @@ edition = "2024"
 rust-version = "1.85"
 description = "Shadow-mode agent decision telemetry and paired replay evaluation"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/yeturis/agent-kit"
+documentation = "https://github.com/yeturis/agent-kit/tree/main/plugin/affective-telemetry"
+keywords = ["agents", "telemetry", "evaluation", "sdk", "safety"]
+categories = ["development-tools"]
 
 [dependencies]
 serde = { version = "=1.0.228", features = ["derive"] }

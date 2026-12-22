@@ -98,14 +98,15 @@ Read [live step correction](docs/live-step-correction.md) for the inner loop and
 
 ## Experimental: affective telemetry
 
-The bundled `agent-affective-telemetry` plugin tests whether model-internal shifts detect failures earlier than ordinary host signals or a generic hidden-state control. It is opt-in and shadow-only: it never dispatches tools, authorizes a write, or supplies proof. The Python adapter is optional; synthetic replay runs without Python, a model, or a hosted service.
+The bundled `agent-affective-telemetry` plugin is SDK-first: use the Rust library from a host project, or use the optional Python SDK to capture model-side features. It tests whether model-internal shifts detect failures earlier than ordinary host signals or a generic hidden-state control. It is opt-in and shadow-only: it never dispatches tools, authorizes a write, or supplies proof. Synthetic replay runs without Python, a model, or a hosted service.
 
 ```sh
 cargo run --locked -p agent-affective-telemetry -- shadow --example
 cargo run --locked -p agent-affective-telemetry -- schema
+cargo run --locked -- guide agent-affective-telemetry
 ```
 
-See [the plugin and experiment contract](plugin/affective-telemetry/README.md) for replay, model adapters, and limitations. The catalog also exposes `agent-kit guide agent-affective-telemetry`; it is an in-progress bundled plugin, not a separate published repository.
+See [the SDK and experiment contract](plugin/affective-telemetry/README.md) for Git dependency installation, Rust and Python APIs, replay, model adapters, and limitations. The catalog also exposes `agent-kit guide agent-affective-telemetry`; it is an in-progress bundled plugin, not a separate published repository.
 
 ## Persistent live state without touching fixtures
 

@@ -1,0 +1,11 @@
+{
+  "schema": "agent-affective-telemetry/capture/v1",
+  "run_id": "pilot",
+  "step_id": "s1",
+  "action_id": "a1",
+  "model_id": "fixture",
+  "extractor_version": "fixture-v1",
+  "capture_position": "before_decision",
+  "state": "available",
+  "generic": {"names": ["generic_001", "generic_002"], "values": [0.1, 0.2]}
+}
