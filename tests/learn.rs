@@ -222,6 +222,89 @@ fn ledger_is_hash_chained_and_promotion_and_rollback_are_gated() {
 }
 
 #[test]
+fn ledger_binds_environment_baseline_and_time() {
+    let env = environment();
+    let mut ledger = Ledger::new(&env.id);
+    let proposal = proposal();
+    ledger.propose(&proposal, 10).unwrap();
+    let mut unrelated = baseline();
+    unrelated.candidate = "unrelated".into();
+    assert!(
+        ledger
+            .evaluate(&proposal.id, &env, &unrelated, &candidate(), 20)
+            .unwrap_err()
+            .contains("rollback target")
+    );
+    assert!(
+        ledger
+            .evaluate(&proposal.id, &env, &baseline(), &candidate(), 9)
+            .unwrap_err()
+            .contains("earlier")
+    );
+    ledger.environment = "different".into();
+    assert!(ledger.verify().unwrap_err().contains("chain broken"));
+}
+
+#[test]
+fn interleaved_promotion_uses_the_requested_evaluation_and_zero_cost_is_valid() {
+    let env = environment();
+    let mut proposal = proposal();
+    proposal.thresholds.max_cost_per_success = Some(0.0);
+    let mut ledger = Ledger::new(&env.id);
+    ledger.propose(&proposal, 10).unwrap();
+    let mut candidate = candidate();
+    for run in &mut candidate.runs {
+        for case in &mut run.cases {
+            case.cost = Some(0.0);
+        }
+    }
+    ledger
+        .evaluate(&proposal.id, &env, &baseline(), &candidate, 20)
+        .unwrap();
+    let mut other = proposal.clone();
+    other.id = "other".into();
+    other.rollback_to = "baseline".into();
+    ledger.propose(&other, 30).unwrap();
+    assert_eq!(ledger.evaluation(&proposal.id).unwrap().change, proposal.id);
+    assert!(ledger.promote(&proposal.id, 40).is_ok());
+}
+
+#[test]
+fn concurrent_cli_proposals_do_not_lose_events() {
+    use std::process::Command;
+    let dir = test_dir();
+    let ledger = dir.join("ledger.json");
+    let first = dir.join("first.json");
+    let second = dir.join("second.json");
+    let mut proposal = proposal();
+    fs::write(&first, serde_json::to_vec(&proposal).unwrap()).unwrap();
+    proposal.id = "other".into();
+    fs::write(&second, serde_json::to_vec(&proposal).unwrap()).unwrap();
+    let args = |path: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_agent-kit"));
+        command.current_dir(&dir).args([
+            "change",
+            "propose",
+            path.to_str().unwrap(),
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--at",
+            "10",
+        ]);
+        command.stdout(std::process::Stdio::null());
+        command
+    };
+    let mut one = args(&first).spawn().unwrap();
+    let mut two = args(&second).spawn().unwrap();
+    assert!(one.wait().unwrap().success());
+    assert!(two.wait().unwrap().success());
+    let ledger: Ledger = serde_json::from_slice(&fs::read(ledger).unwrap()).unwrap();
+    ledger.verify().unwrap();
+    assert_eq!(ledger.events.len(), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn failed_evaluation_cannot_be_promoted_or_expired() {
     let env = environment();
     let mut proposal = proposal();
@@ -392,6 +475,22 @@ fn cli_complete_offline_loop_and_native_import() {
         ],
     );
     assert_eq!(value["eligible"], true);
+    let mut interleaved = self::proposal();
+    interleaved.id = "other".into();
+    let interleaved_path = dir.join("interleaved.json");
+    fs::write(&interleaved_path, serde_json::to_vec(&interleaved).unwrap()).unwrap();
+    output_value(
+        &dir,
+        &[
+            "change",
+            "propose",
+            interleaved_path.to_str().unwrap(),
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--at",
+            "25",
+        ],
+    );
     output_value(
         &dir,
         &[

@@ -26,6 +26,8 @@ state for another release.
 `live configure --config new.json --state state.json` can change sampling,
 thresholds and budgets; it refuses to change the feature, release, owner,
 environment, cohort keys, window, retention or active cohort capacity.
+Mutating commands hold an advisory lock on `<state>.lock`; concurrent
+writers wait up to five seconds and fail explicitly if it remains busy.
 
 ## Configuration
 
@@ -117,6 +119,11 @@ even when the adapter fails or when no adapter is configured. Without an
 adapter, selected events are returned with `judge: "selected"` for a host to
 score. This does not implement hosted judging or a retry queue. The command
 does not start a daemon: schedule the host to invoke it or feed stdin.
+Selections are persisted before an external judge runs. If a process stops
+after selection, the event remains pending; re-send the same event with
+`--retry-pending` only if the judge is safe to retry by event ID. Completed
+results are not repeated automatically. An invalid later event fails batch
+preflight before any judge call.
 
 ## DBSP-inspired incremental state
 
@@ -156,6 +163,8 @@ to the state and environment owner; it is not an identity/authentication
 system. The host must enforce identity and protect the state and environment
 files. Resolved proposals are retained in state for provenance; rotate or
 archive state at the host boundary when needed.
+If a previous process stopped after writing an identical case, approval is
+idempotent and completes the proposal; a conflicting existing case is rejected.
 
 ## Operational boundaries
 

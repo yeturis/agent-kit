@@ -11,7 +11,6 @@ pub const ENVIRONMENT_SCHEMA: &str = "agent-kit/environment/v1";
 pub const RESULTS_SCHEMA: &str = "agent-kit/results/v1";
 pub const LEDGER_SCHEMA: &str = "agent-kit/ledger/v1";
 pub const RECOMMENDED_MIN_CASES: usize = 20;
-const GENESIS: &str = "genesis";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -68,7 +67,7 @@ pub struct Criterion {
     pub golden_assertion: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
     pub id: String,
@@ -1131,6 +1130,12 @@ fn event_hash(
     format!("sha256:{}", hex(&Sha256::digest(bytes)))
 }
 
+fn ledger_header(schema: &str, environment: &str) -> String {
+    let bytes = serde_json::to_vec(&json!(["agent-kit/ledger/genesis/v1", schema, environment]))
+        .expect("ledger header serializes");
+    format!("sha256:{}", hex(&Sha256::digest(bytes)))
+}
+
 impl Ledger {
     pub fn new(environment: &str) -> Self {
         Self {
@@ -1144,10 +1149,16 @@ impl Ledger {
         if self.schema != LEDGER_SCHEMA {
             return Err(format!("ledger schema must be {LEDGER_SCHEMA}"));
         }
-        let mut prev = GENESIS.to_owned();
+        let mut prev = ledger_header(&self.schema, &self.environment);
         for (index, event) in self.events.iter().enumerate() {
             if event.seq != index as u64 + 1 || event.prev != prev {
                 return Err(format!("ledger chain broken at event {}", index + 1));
+            }
+            if index > 0 && self.events[index - 1].at > event.at {
+                return Err(format!(
+                    "ledger timestamp runs backwards at event {}",
+                    event.seq
+                ));
             }
             let expected = event_hash(
                 &prev,
@@ -1165,11 +1176,22 @@ impl Ledger {
         Ok(())
     }
 
-    fn append(&mut self, change: &str, kind: EventKind, data: Value, now: u64) -> &Event {
-        let prev = self
-            .events
-            .last()
-            .map_or_else(|| GENESIS.to_owned(), |event| event.hash.clone());
+    fn append(
+        &mut self,
+        change: &str,
+        kind: EventKind,
+        data: Value,
+        now: u64,
+    ) -> Result<&Event, String> {
+        if self.events.last().is_some_and(|event| now < event.at) {
+            return Err(format!(
+                "event timestamp {now} is earlier than the ledger tail"
+            ));
+        }
+        let prev = self.events.last().map_or_else(
+            || ledger_header(&self.schema, &self.environment),
+            |event| event.hash.clone(),
+        );
         let seq = self.events.len() as u64 + 1;
         let hash = event_hash(&prev, seq, now, change, kind, &data);
         self.events.push(Event {
@@ -1181,7 +1203,7 @@ impl Ledger {
             prev,
             hash,
         });
-        self.events.last().expect("event was appended")
+        Ok(self.events.last().expect("event was appended"))
     }
 
     fn events_for<'a>(&'a self, change: &'a str) -> impl Iterator<Item = &'a Event> + 'a {
@@ -1198,6 +1220,12 @@ impl Ledger {
         self.events_for(change)
             .find(|event| event.kind == EventKind::Proposed)
             .and_then(|event| serde_json::from_value(event.data.clone()).ok())
+    }
+
+    pub fn evaluation(&self, change: &str) -> Option<&Event> {
+        self.events
+            .iter()
+            .rfind(|event| event.change == change && event.kind == EventKind::Evaluated)
     }
 
     pub fn frontier(&self) -> Vec<String> {
@@ -1236,6 +1264,9 @@ impl Ledger {
         if !is_slug(&proposal.id) {
             return Err("change id must be a lowercase slug".into());
         }
+        if proposal.rollback_to == proposal.id {
+            return Err("a change cannot use itself as its rollback target".into());
+        }
         if self.state(&proposal.id).is_some() {
             return Err(format!("change {} already exists", proposal.id));
         }
@@ -1258,7 +1289,7 @@ impl Ledger {
             || !(0.0..=1.0).contains(&thresholds.min_gain)
             || thresholds
                 .max_cost_per_success
-                .is_some_and(|limit| !(limit.is_finite() && limit > 0.0))
+                .is_some_and(|limit| !(limit.is_finite() && limit >= 0.0))
             || thresholds
                 .min_judge_agreement
                 .is_some_and(|limit| !(0.0..=1.0).contains(&limit))
@@ -1266,7 +1297,7 @@ impl Ledger {
             return Err("proposal.thresholds are invalid".into());
         }
         let data = serde_json::to_value(proposal).map_err(|error| error.to_string())?;
-        Ok(self.append(&proposal.id, EventKind::Proposed, data, now))
+        self.append(&proposal.id, EventKind::Proposed, data, now)
     }
 
     pub fn evaluate(
@@ -1288,6 +1319,9 @@ impl Ledger {
             return Err(format!("change {change} is not awaiting evaluation"));
         }
         let proposal = self.check_expiry(change, now)?;
+        if proposal.environment != environment.id {
+            return Err("proposal environment does not match the evaluated environment".into());
+        }
         let check = validate_environment(environment);
         if !check.valid {
             return Err(format!(
@@ -1301,14 +1335,22 @@ impl Ledger {
                 candidate.candidate
             ));
         }
-        if baseline.candidate == change {
-            return Err(
-                "baseline results must come from the current frontier, not the change".into(),
-            );
+        if baseline.candidate != proposal.rollback_to || baseline.candidate == change {
+            return Err(format!(
+                "baseline {} does not match rollback target {}",
+                baseline.candidate, proposal.rollback_to
+            ));
+        }
+        let frontier = self.frontier();
+        if !frontier.is_empty() && !frontier.iter().any(|id| id == &proposal.rollback_to) {
+            return Err(format!(
+                "rollback target {} is not in the current frontier",
+                proposal.rollback_to
+            ));
         }
         let evaluation = compare(environment, baseline, candidate, &proposal.thresholds)?;
         let data = serde_json::to_value(&evaluation).map_err(|error| error.to_string())?;
-        self.append(change, EventKind::Evaluated, data, now);
+        self.append(change, EventKind::Evaluated, data, now)?;
         Ok(evaluation)
     }
 
@@ -1319,8 +1361,7 @@ impl Ledger {
         }
         let proposal = self.check_expiry(change, now)?;
         let evaluation = self
-            .events_for(change)
-            .last()
+            .evaluation(change)
             .map(|event| event.data.clone())
             .unwrap_or_default();
         if evaluation.get("eligible") != Some(&Value::Bool(true)) {
@@ -1334,7 +1375,7 @@ impl Ledger {
             "previous_frontier": self.frontier(),
             "rollback_to": proposal.rollback_to,
         });
-        Ok(self.append(change, EventKind::Promoted, data, now))
+        self.append(change, EventKind::Promoted, data, now)
     }
 
     pub fn rollback(&mut self, change: &str, reason: &str, now: u64) -> Result<&Event, String> {
@@ -1349,7 +1390,7 @@ impl Ledger {
             .proposal(change)
             .ok_or_else(|| format!("unknown change: {change}"))?;
         let data = json!({"rollback_to": proposal.rollback_to, "reason": reason});
-        Ok(self.append(change, EventKind::RolledBack, data, now))
+        self.append(change, EventKind::RolledBack, data, now)
     }
 
     pub fn status(&self) -> Result<Value, String> {

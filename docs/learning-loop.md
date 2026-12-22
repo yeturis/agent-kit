@@ -128,6 +128,12 @@ baseline and passed in every candidate run.
 
 The ledger stores a SHA-256 hash chain and validates it before every command.
 It records proposals, evaluated evidence, promotions and rollback decisions.
+The genesis hash binds the ledger schema and environment; changing the
+environment invalidates the chain. The baseline candidate must equal the
+proposal's rollback target and, when a frontier exists, that target must be
+active in it. Event timestamps cannot run backwards. Mutating CLI commands
+hold an advisory lock on `<ledger>.lock`; concurrent commands wait up to five
+seconds and fail explicitly if the lock remains busy.
 Promotion requires a passing evaluation and refuses an expired proposal.
 Rollback records the proposal's `rollback_to` and the reason; it does not
 execute a rollback. `--env` on promotion verifies that the snapshot matches

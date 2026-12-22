@@ -209,6 +209,70 @@ fn alerts_require_known_minimum_and_consecutive_windows_then_boost() {
 }
 
 #[test]
+fn alert_streak_survives_repeated_events_and_late_window_repairs() {
+    let mut config = config();
+    config.alert_after_windows = 3;
+    config.min_observations = 2;
+    let mut state = State::new(config).unwrap();
+    for (index, at) in [1, 2, 61, 62, 121, 122].iter().enumerate() {
+        ingest(
+            &mut state,
+            &event(&format!("e{index}"), *at, "pro", Outcome::Fail),
+        );
+    }
+    assert!(state.alerts.iter().any(|alert| alert.window == 2));
+    let mut config = self::config();
+    config.alert_after_windows = 3;
+    config.min_observations = 2;
+    let mut state = State::new(config).unwrap();
+    ingest(&mut state, &event("old-one", 1, "pro", Outcome::Fail));
+    for (index, at) in [61, 62, 121, 122].iter().enumerate() {
+        ingest(
+            &mut state,
+            &event(&format!("n{index}"), *at, "pro", Outcome::Fail),
+        );
+    }
+    assert!(state.alerts.is_empty());
+    ingest(&mut state, &event("old-two", 2, "pro", Outcome::Fail));
+    assert!(state.alerts.iter().any(|alert| alert.window == 2));
+}
+
+#[test]
+fn approval_recovers_an_existing_exact_case_but_rejects_conflicts() {
+    let mut state = State::new(config()).unwrap();
+    let mut event = event("a", 1, "pro", Outcome::Fail);
+    event.case = Some(serde_json::from_value(json!({"id":"live-failure","input":{"request":"sanitized"},"reference":{"end_state":"checkable"}})).unwrap());
+    ingest(&mut state, &event);
+    let mut env: Environment =
+        serde_json::from_str(include_str!("../examples/learning-environment.json")).unwrap();
+    let case = agent_kit::learn::Case {
+        id: "live-failure".into(),
+        kind: agent_kit::learn::CaseKind::Hard,
+        input: json!({"request":"sanitized"}),
+        reference: json!({"end_state":"checkable"}),
+        source: Some("live-event:a".into()),
+        golden_run_id: None,
+    };
+    env.cases.push(case.clone());
+    state
+        .approve("live-failure", &env.owner.clone(), &mut env)
+        .unwrap();
+    assert_eq!(
+        state.proposals["live-failure"].status,
+        ProposalStatus::Approved
+    );
+    state
+        .approve("live-failure", &env.owner.clone(), &mut env)
+        .unwrap();
+    env.cases.last_mut().unwrap().reference = json!({"end_state":"different"});
+    assert!(
+        state
+            .approve("live-failure", &env.owner.clone(), &mut env)
+            .is_err()
+    );
+}
+
+#[test]
 fn proposals_require_owner_approval_and_do_not_touch_rubrics() {
     let mut state = State::new(config()).unwrap();
     let mut event = event("a", 1, "pro", Outcome::Fail);
@@ -237,7 +301,7 @@ fn proposals_require_owner_approval_and_do_not_touch_rubrics() {
     assert!(
         state
             .approve("live-failure", &env.owner.clone(), &mut env)
-            .is_err()
+            .is_ok()
     );
 }
 
@@ -504,4 +568,109 @@ fn cli_invokes_an_explicit_local_judge() {
     assert_eq!(report["decisions"][0]["judge"], "judged");
     assert_eq!(report["decisions"][0]["judge_verdict"], "pass");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_batch_is_preflighted_before_any_judge_call() {
+    let dir = dir();
+    let python = if Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        "python3"
+    } else {
+        "python"
+    };
+    let state = dir.join("state.json");
+    let config = example("live-eval.json");
+    let script = format!(
+        "{}/tests/fixtures/live-judge.py",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let marker = dir.join("marker.txt");
+    let input = dir.join("events.json");
+    let mut invalid = event("invalid", 2, "pro", Outcome::Fail);
+    invalid.release = "wrong".into();
+    fs::write(
+        &input,
+        serde_json::to_vec(&vec![event("valid", 1, "pro", Outcome::Fail), invalid]).unwrap(),
+    )
+    .unwrap();
+    success(
+        &dir,
+        &[
+            "live",
+            "init",
+            "--config",
+            &config,
+            "--state",
+            state.to_str().unwrap(),
+        ],
+    );
+    let output = command(
+        &dir,
+        &[
+            "live",
+            "ingest",
+            "--state",
+            state.to_str().unwrap(),
+            "--input",
+            input.to_str().unwrap(),
+            "--judge",
+            python,
+            "--judge-arg",
+            &script,
+            "--judge-arg",
+            marker.to_str().unwrap(),
+        ],
+    );
+    assert!(!output.status.success());
+    assert!(!marker.exists());
+    let state: State = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
+    assert_eq!(state.rolling.global.judge_selected, 0);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn judge_timeout_covers_blocked_stdin() {
+    let python = if Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        "python3"
+    } else {
+        "python"
+    };
+    let script = format!(
+        "{}/tests/fixtures/live-judge.py",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut event = event("large", 1, "pro", Outcome::Fail);
+    event.judge_input = Some(json!({"request":"x".repeat(1_000_000)}));
+    let start = std::time::Instant::now();
+    let error =
+        agent_kit::live::judge_command(Path::new(python), &[script, "sleep".into()], 100, &event)
+            .unwrap_err();
+    assert!(error.contains("timed out"), "{error}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(3));
+}
+
+#[test]
+fn judge_reservation_is_recorded_before_result_and_is_idempotent() {
+    let mut config = config();
+    config.sampling.targeted = 1.0;
+    let mut state = State::new(config).unwrap();
+    let event = event("pending", 1, "pro", Outcome::Fail);
+    assert_eq!(ingest(&mut state, &event).judge, "selected");
+    assert_eq!(
+        state.status().unwrap()["pending_judges"],
+        json!(["pending"])
+    );
+    state.record_judge(&event, Ok(Outcome::Pass)).unwrap();
+    state.record_judge(&event, Ok(Outcome::Pass)).unwrap();
+    assert_eq!(state.rolling.global.judge_selected, 1);
+    assert_eq!(state.rolling.global.judge_passed, 1);
+    assert_eq!(state.status().unwrap()["pending_judges"], json!([]));
 }

@@ -4,7 +4,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use agent_kit::Catalog;
@@ -26,7 +26,7 @@ fn run() -> Result<(), String> {
     match args.as_slice() {
         [command] if command == "--help" || command == "help" => {
             println!(
-                "agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>\nagent-kit env init <id> --owner <owner> [--output <path>] | env validate <path> | env snapshot <path> | env import <path> --candidate <id> --golden <run-id>=<path> [--output <path>]\nagent-kit change propose <proposal.json> --ledger <path> | change evaluate <id> --env <path> --ledger <path> --baseline <path> --candidate <path> | change promote <id> --ledger <path> [--env <path>] | change rollback <id> --ledger <path> --reason <text> | change status --ledger <path>\nagent-kit classify <trace.json> | report --env <path> [--ledger <path>] [--results <path> ...]\nagent-kit live --example | live init --config <path> --state <path> | live configure --config <path> --state <path> | live ingest --state <path> --input <path|-> [--judge <binary>] | live status --state <path> | live approve <id> --state <path> --env <path> --owner <owner> | live reject <id> --state <path> --owner <owner> --reason <text>\nChange commands accept --at <unix-seconds> for reproducible records."
+                "agent-kit catalog | list | contracts | roadmap | guides | plans | validate | show <id> | guide <id> | plan <goal> | install <id> [--into <path>|--dry-run] | recommend <need> | flow <config.json> | loop <config.json> <steps.json> | loop --example | loop --golden <config.json> <steps.json>\nagent-kit env init <id> --owner <owner> [--output <path>] | env validate <path> | env snapshot <path> | env import <path> --candidate <id> --golden <run-id>=<path> [--output <path>]\nagent-kit change propose <proposal.json> --ledger <path> | change evaluate <id> --env <path> --ledger <path> --baseline <path> --candidate <path> | change promote <id> --ledger <path> [--env <path>] | change rollback <id> --ledger <path> --reason <text> | change status --ledger <path>\nagent-kit classify <trace.json> | report --env <path> [--ledger <path>] [--results <path> ...]\nagent-kit live --example | live init --config <path> --state <path> | live configure --config <path> --state <path> | live ingest --state <path> --input <path|-> [--judge <binary>] [--retry-pending] | live status --state <path> | live approve <id> --state <path> --env <path> --owner <owner> | live reject <id> --state <path> --owner <owner> --reason <text>\nChange commands accept --at <unix-seconds> for reproducible records."
             );
             Ok(())
         }
@@ -147,6 +147,10 @@ fn flags(
         if values.contains_key(flag) && !repeat.contains(&flag.as_str()) {
             return Err(format!("duplicate flag: {flag}"));
         }
+        if flag == "--retry-pending" {
+            values.entry(flag.clone()).or_default().push("true".into());
+            continue;
+        }
         let value = iter
             .next()
             .ok_or_else(|| format!("missing value for {flag}"))?;
@@ -182,6 +186,104 @@ fn read<T: DeserializeOwned>(path: impl AsRef<Path>) -> Result<T, String> {
     let path = path.as_ref();
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+struct FileLock {
+    _file: fs::File,
+}
+
+impl FileLock {
+    fn acquire(path: &str) -> Result<Self, String> {
+        let path = Path::new(path);
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let mut name = path
+            .file_name()
+            .ok_or("lock path must name a file")?
+            .to_os_string();
+        name.push(".lock");
+        let lock_path = path.with_file_name(name);
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|error| format!("{}: {error}", lock_path.display()))?;
+        let start = Instant::now();
+        loop {
+            match lock_file(&file) {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.raw_os_error() == Some(33)
+                        || error.raw_os_error() == Some(11)
+                        || error.raw_os_error() == Some(35) =>
+                {
+                    if start.elapsed() >= Duration::from_secs(5) {
+                        return Err(format!(
+                            "{} is locked by another process",
+                            lock_path.display()
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(error) => return Err(format!("{}: {error}", lock_path.display())),
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn lock_file(file: &fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn lock_file(file: &fs::File) -> std::io::Result<()> {
+    use std::{ffi::c_void, os::windows::io::AsRawHandle};
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        event: *mut c_void,
+    }
+    unsafe extern "system" {
+        fn LockFileEx(
+            file: *mut c_void,
+            flags: u32,
+            reserved: u32,
+            low: u32,
+            high: u32,
+            overlapped: *mut Overlapped,
+        ) -> i32;
+    }
+    let mut overlapped = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        event: std::ptr::null_mut(),
+    };
+    if unsafe { LockFileEx(file.as_raw_handle(), 2 | 1, 0, 1, 0, &mut overlapped) } != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 fn write(path: impl AsRef<Path>, value: &impl Serialize, create: bool) -> Result<(), String> {
@@ -311,6 +413,7 @@ fn change(args: &[String]) -> Result<(), String> {
     };
     allowed(&flags, permitted)?;
     let ledger_path = required(&flags, "--ledger")?;
+    let _lock = FileLock::acquire(ledger_path)?;
     let now = timestamp(&flags)?;
     let mut ledger = if Path::new(ledger_path).exists() {
         let value: Ledger = read(ledger_path)?;
@@ -348,10 +451,9 @@ fn change(args: &[String]) -> Result<(), String> {
                     return Err(check.errors.join("; "));
                 }
                 if environment.id != ledger.environment
-                    || ledger.events.last().is_none_or(|event| {
-                        event.change != id
-                            || event.data.get("environment_digest").and_then(Value::as_str)
-                                != Some(check.digest.as_str())
+                    || ledger.evaluation(id).is_none_or(|event| {
+                        event.data.get("environment_digest").and_then(Value::as_str)
+                            != Some(check.digest.as_str())
                     })
                 {
                     return Err("the environment differs from the evaluated snapshot".into());
@@ -429,7 +531,13 @@ fn live(args: &[String]) -> Result<(), String> {
     };
     let permitted: &[&str] = match command.as_str() {
         "init" | "configure" => &["--config", "--state"],
-        "ingest" => &["--state", "--input", "--judge", "--judge-arg"],
+        "ingest" => &[
+            "--state",
+            "--input",
+            "--judge",
+            "--judge-arg",
+            "--retry-pending",
+        ],
         "status" => &["--state"],
         "approve" => &["--state", "--env", "--owner"],
         "reject" => &["--state", "--owner", "--reason"],
@@ -440,6 +548,7 @@ fn live(args: &[String]) -> Result<(), String> {
         return Err("--judge-arg requires --judge".into());
     }
     let state_path = required(&flags, "--state")?;
+    let _state_lock = FileLock::acquire(state_path)?;
     if command == "init" {
         let config: Config = read(required(&flags, "--config")?)?;
         let state = State::new(config)?;
@@ -468,23 +577,44 @@ fn live(args: &[String]) -> Result<(), String> {
                 fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?
             };
             let events = live_events(&text)?;
+            state.preflight(&events)?;
             let mut decisions = Vec::new();
             let mut judge = flag(&flags, "--judge").map(PathBuf::from);
             let judge_args = flags.get("--judge-arg").cloned().unwrap_or_default();
             for event in &events {
-                let decision = if let Some(binary) = &mut judge {
-                    let timeout = state.config.judge_timeout_ms;
-                    let mut adapter =
-                        |event: &Event| judge_command(binary, &judge_args, timeout, event);
-                    state.ingest(event, Some(&mut adapter))?
-                } else {
-                    state.ingest::<fn(&Event) -> Result<agent_kit::live::Outcome, String>>(
+                let mut decision = state
+                    .ingest::<fn(&Event) -> Result<agent_kit::live::Outcome, String>>(
                         event, None,
-                    )?
-                };
+                    )?;
+                let retry = flags.contains_key("--retry-pending")
+                    && decision.duplicate
+                    && decision.judge == "pending";
+                if !decision.duplicate || retry {
+                    write(state_path, &state, false)?;
+                }
+                if let Some(binary) = &mut judge {
+                    if decision.judge == "selected" || retry {
+                        let timeout = state.config.judge_timeout_ms;
+                        let result = judge_command(binary, &judge_args, timeout, event);
+                        let (proposal, skipped) = state.record_judge(event, result.clone())?;
+                        decision.judge = if result.is_ok() {
+                            "judged".into()
+                        } else {
+                            "failed".into()
+                        };
+                        decision.judge_verdict = result.as_ref().ok().copied();
+                        decision.judge_error = result.err();
+                        if proposal.is_some() {
+                            decision.proposal = proposal;
+                        }
+                        if skipped.is_some() {
+                            decision.proposal_skipped = skipped;
+                        }
+                        write(state_path, &state, false)?;
+                    }
+                }
                 decisions.push(decision);
             }
-            write(state_path, &state, false)?;
             let errors = decisions
                 .iter()
                 .filter(|decision| decision.judge_error.is_some())
@@ -504,6 +634,7 @@ fn live(args: &[String]) -> Result<(), String> {
             let id = id.ok_or("missing proposal id")?;
             let owner = required(&flags, "--owner")?;
             let path = required(&flags, "--env")?;
+            let _environment_lock = FileLock::acquire(path)?;
             if fs::canonicalize(path).map_err(|error| error.to_string())?
                 == fs::canonicalize(state_path).map_err(|error| error.to_string())?
             {

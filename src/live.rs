@@ -273,6 +273,9 @@ pub fn judge_command(
     timeout_ms: u64,
     event: &Event,
 ) -> Result<Outcome, String> {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let input = json!({"event_id":event.id,"feature":event.feature,"release":event.release,"cohort":event.cohort,"outcome":event.outcome,"signals":event.signals,"input":event.judge_input});
+    let input = serde_json::to_vec(&input).map_err(|error| error.to_string())?;
     let mut child = Command::new(binary)
         .args(args)
         .stdin(Stdio::piped())
@@ -281,18 +284,11 @@ pub fn judge_command(
         .spawn()
         .map_err(|error| format!("cannot start {}: {error}", binary.display()))?;
     let mut stdin = child.stdin.take().ok_or("judge stdin unavailable")?;
-    let input = json!({"event_id":event.id,"feature":event.feature,"release":event.release,"cohort":event.cohort,"outcome":event.outcome,"signals":event.signals,"input":event.judge_input});
-    if let Err(error) = serde_json::to_writer(&mut stdin, &input)
-        .map_err(|error| error.to_string())
-        .and_then(|_| stdin.flush().map_err(|error| error.to_string()))
-    {
+    let writer = thread::spawn(move || {
+        let result = stdin.write_all(&input).and_then(|_| stdin.flush());
         drop(stdin);
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error.to_string());
-    }
-    drop(stdin);
-    let start = Instant::now();
+        result
+    });
     loop {
         if child
             .try_wait()
@@ -302,6 +298,14 @@ pub fn judge_command(
             let output = child
                 .wait_with_output()
                 .map_err(|error| error.to_string())?;
+            if let Err(error) = writer
+                .join()
+                .map_err(|_| "judge input writer panicked".to_string())?
+            {
+                if output.status.success() {
+                    return Err(format!("judge input write failed: {error}"));
+                }
+            }
             if !output.status.success() {
                 return Err(format!(
                     "judge failed: {}",
@@ -318,9 +322,10 @@ pub fn judge_command(
             )
             .map_err(|error| format!("invalid judge verdict: {error}"));
         }
-        if start.elapsed() >= Duration::from_millis(timeout_ms) {
+        if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
+            let _ = writer.join();
             return Err(format!("judge timed out after {timeout_ms}ms"));
         }
         thread::sleep(Duration::from_millis(10));
@@ -504,11 +509,20 @@ pub struct Proposal {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct JudgeRecord {
+    pub window: u64,
+    pub verdict: Option<Outcome>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct State {
     pub schema: String,
     pub config: Config,
     pub watermark: Option<u64>,
+    #[serde(default)]
+    pub latest_at: Option<u64>,
     pub windows: BTreeMap<u64, Window>,
     pub rolling: Window,
     pub seen: BTreeMap<String, (u64, String)>,
@@ -518,6 +532,8 @@ pub struct State {
     pub boosts: BTreeMap<String, (u64, u64)>,
     pub alerts: Vec<Alert>,
     pub proposals: BTreeMap<String, Proposal>,
+    #[serde(default)]
+    pub judges: BTreeMap<String, JudgeRecord>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -544,6 +560,12 @@ pub struct Decision {
 fn digest(value: &str) -> String {
     let bytes = Sha256::digest(value.as_bytes());
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn fingerprint(event: &Event) -> Result<String, String> {
+    serde_json::to_string(event)
+        .map(|value| digest(&value))
+        .map_err(|error| error.to_string())
 }
 
 fn sampled(salt: &str, feature: &str, release: &str, event: &str, rate: f64) -> bool {
@@ -575,6 +597,7 @@ impl State {
             schema: STATE_SCHEMA.into(),
             config,
             watermark: None,
+            latest_at: None,
             windows: BTreeMap::new(),
             rolling: Window::default(),
             seen: BTreeMap::new(),
@@ -584,6 +607,7 @@ impl State {
             boosts: BTreeMap::new(),
             alerts: Vec::new(),
             proposals: BTreeMap::new(),
+            judges: BTreeMap::new(),
         })
     }
 
@@ -644,6 +668,7 @@ impl State {
         self.seen
             .retain(|_, (at, _)| *at / self.config.window_seconds >= cutoff);
         self.streaks.retain(|_, value| value.window >= cutoff);
+        self.judges.retain(|_, value| value.window >= cutoff);
         self.last_alert.retain(|_, (_, window)| *window >= cutoff);
         self.boosts.retain(|_, (_, end)| *end >= current);
         self.cohort_keys
@@ -737,7 +762,9 @@ impl State {
             let breached = rate - baseline >= self.config.failure_rate_delta - 1e-9;
             let previous = self.streaks.get(&id);
             let consecutive = if breached {
-                if previous.is_some_and(|old| old.window.checked_add(1) == Some(window)) {
+                if previous.is_some_and(|old| old.window == window) {
+                    previous.map_or(1, |old| old.consecutive.max(1))
+                } else if previous.is_some_and(|old| old.window.checked_add(1) == Some(window)) {
                     previous.map_or(1, |old| old.consecutive + 1)
                 } else {
                     1
@@ -787,6 +814,66 @@ impl State {
         emitted
     }
 
+    pub fn preflight(&self, events: &[Event]) -> Result<(), String> {
+        self.validate()?;
+        let mut projected = self.cohort_keys.clone();
+        let mut seen = BTreeMap::new();
+        let current = events
+            .iter()
+            .map(|event| event.at / self.config.window_seconds)
+            .max()
+            .map_or(self.watermark, |window| {
+                Some(self.watermark.map_or(window, |mark| mark.max(window)))
+            });
+        let cutoff = current
+            .map(|window| window.saturating_sub(self.config.retention_windows as u64 - 1))
+            .unwrap_or(0);
+        for event in events {
+            if !not_empty(&event.id)
+                || event.feature != self.config.feature
+                || event.release != self.config.release
+            {
+                return Err(format!("event {} has invalid scope", event.id));
+            }
+            if event
+                .cohort
+                .iter()
+                .any(|(name, value)| !self.config.cohort_keys.contains(name) || !not_empty(value))
+            {
+                return Err(format!(
+                    "event {} has invalid cohort keys or values",
+                    event.id
+                ));
+            }
+            if event.at / self.config.window_seconds < cutoff {
+                return Err(format!("event {} is outside retained windows", event.id));
+            }
+            let fingerprint = fingerprint(event)?;
+            let identity = (event.at, fingerprint);
+            if self
+                .seen
+                .get(&event.id)
+                .is_some_and(|prior| prior != &identity)
+                || seen
+                    .insert(event.id.clone(), identity.clone())
+                    .is_some_and(|prior| prior != identity)
+            {
+                return Err(format!(
+                    "event {} was already observed with different content",
+                    event.id
+                ));
+            }
+            let cohort = self.cohort(event);
+            if !cohort.is_empty() {
+                projected.insert(key(&cohort));
+                if projected.len() > self.config.max_cohorts {
+                    return Err(format!("cohort limit {} reached", self.config.max_cohorts));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn proposal(
         &mut self,
         event: &Event,
@@ -818,7 +905,13 @@ impl State {
                 Some("case proposal needs a reference or checkable end state".into()),
             );
         }
-        if self.proposals.contains_key(&id) {
+        if let Some(existing) = self.proposals.get(&id) {
+            if existing.event != event.id {
+                return (
+                    None,
+                    Some(format!("case proposal ID {id} belongs to another event")),
+                );
+            }
             return (Some(id), None);
         }
         if self
@@ -881,7 +974,7 @@ impl State {
         let window = event.at / self.config.window_seconds;
         let cohort = self.cohort(event);
         let cohort_id = key(&cohort);
-        let fingerprint = digest(&serde_json::to_string(event).map_err(|error| error.to_string())?);
+        let fingerprint = fingerprint(event)?;
         if let Some(prior) = self.seen.get(&event.id) {
             if prior != &(event.at, fingerprint) {
                 return Err(format!(
@@ -889,6 +982,16 @@ impl State {
                     event.id
                 ));
             }
+            let record = self.judges.get(&event.id);
+            let judge = record.map_or("duplicate", |record| {
+                if record.verdict.is_some() {
+                    "judged"
+                } else if record.error.is_some() {
+                    "failed"
+                } else {
+                    "pending"
+                }
+            });
             return Ok(Decision {
                 event: event.id.clone(),
                 duplicate: true,
@@ -900,10 +1003,10 @@ impl State {
                 coverage_candidate: false,
                 coverage_floor_met: false,
                 boosted: false,
-                judge: "duplicate".into(),
+                judge: judge.into(),
                 judge_reason: None,
-                judge_verdict: None,
-                judge_error: None,
+                judge_verdict: record.and_then(|record| record.verdict),
+                judge_error: record.and_then(|record| record.error.clone()),
                 proposal: None,
                 proposal_skipped: None,
                 alerts: Vec::new(),
@@ -930,6 +1033,10 @@ impl State {
             self.watermark = Some(current);
             self.expire(current);
         }
+        self.latest_at = Some(
+            self.latest_at
+                .map_or(event.at, |latest| latest.max(event.at)),
+        );
         if !cohort.is_empty() {
             self.cohort_keys.insert(cohort_id.clone());
         }
@@ -1061,16 +1168,27 @@ impl State {
             .update(&cohort, &delta, true);
         self.rolling.update(&cohort, &delta, true);
         self.seen.insert(event.id.clone(), (event.at, fingerprint));
+        if delta.judge_selected > 0 {
+            self.judges.insert(
+                event.id.clone(),
+                JudgeRecord {
+                    window,
+                    verdict: judge_verdict,
+                    error: judge_error.clone(),
+                },
+            );
+        }
         let (proposal, proposal_skipped) = self.proposal(
             event,
             &cohort,
             event.outcome == Outcome::Fail || judge_verdict == Some(Outcome::Fail),
         );
-        let alerts = if Some(window) == self.watermark {
-            self.alerts(window, event.at, &cohort)
-        } else {
-            Vec::new()
-        };
+        let mut alerts = Vec::new();
+        if let Some(latest) = self.watermark {
+            for index in window..=latest {
+                alerts.extend(self.alerts(index, self.latest_at.unwrap_or(event.at), &cohort));
+            }
+        }
         Ok(Decision {
             event: event.id.clone(),
             duplicate: false,
@@ -1094,6 +1212,53 @@ impl State {
         })
     }
 
+    pub fn record_judge(
+        &mut self,
+        event: &Event,
+        result: Result<Outcome, String>,
+    ) -> Result<(Option<String>, Option<String>), String> {
+        let record = self
+            .judges
+            .get(&event.id)
+            .ok_or_else(|| format!("event {} has no judge selection", event.id))?;
+        if let Some(verdict) = record.verdict {
+            return if result.as_ref().ok() == Some(&verdict) {
+                Ok((None, None))
+            } else {
+                Err("judge result conflicts with a completed selection".into())
+            };
+        }
+        if let Some(error) = &record.error {
+            return if result.as_ref().err() == Some(error) {
+                Ok((None, None))
+            } else {
+                Err("judge result conflicts with a completed selection".into())
+            };
+        }
+        let window = record.window;
+        let mut delta = Counts::default();
+        match &result {
+            Ok(Outcome::Pass) => delta.judge_passed = 1,
+            Ok(Outcome::Fail) => delta.judge_failed = 1,
+            Ok(Outcome::Unknown) => delta.judge_unknown = 1,
+            Err(_) => delta.judge_errors = 1,
+        }
+        let cohort = self.cohort(event);
+        self.windows
+            .entry(window)
+            .or_default()
+            .update(&cohort, &delta, true);
+        self.rolling.update(&cohort, &delta, true);
+        let record = self.judges.get_mut(&event.id).expect("record exists");
+        record.verdict = result.as_ref().ok().copied();
+        record.error = result.as_ref().err().cloned();
+        Ok(self.proposal(
+            event,
+            &cohort,
+            event.outcome == Outcome::Fail || result.as_ref().ok() == Some(&Outcome::Fail),
+        ))
+    }
+
     pub fn approve(
         &mut self,
         id: &str,
@@ -1115,21 +1280,27 @@ impl State {
             .proposals
             .get(id)
             .ok_or_else(|| format!("unknown proposal: {id}"))?;
-        if proposal.status != ProposalStatus::Proposed {
+        if proposal.status == ProposalStatus::Rejected {
             return Err(format!("proposal {id} is not awaiting approval"));
         }
-        if environment.cases.iter().any(|case| case.id == id) {
-            return Err(format!("environment already contains case {id}"));
-        }
         let evidence = &proposal.evidence;
-        environment.cases.push(Case {
+        let expected = Case {
             id: id.into(),
             kind: CaseKind::Hard,
             input: evidence.input.clone(),
             reference: evidence.reference.clone(),
             source: evidence.source.clone(),
             golden_run_id: None,
-        });
+        };
+        if let Some(existing) = environment.cases.iter().find(|case| case.id == id) {
+            if existing != &expected {
+                return Err(format!(
+                    "environment already contains a different case {id}"
+                ));
+            }
+        } else {
+            environment.cases.push(expected);
+        }
         let proposal = self.proposals.get_mut(id).expect("proposal exists");
         proposal.status = ProposalStatus::Approved;
         proposal.reviewer = Some(owner.into());
@@ -1166,8 +1337,14 @@ impl State {
             }
         }).unwrap_or_default();
         let proposals = self.proposals.values().map(|p| json!({"id":p.id,"event":p.event,"created_at":p.created_at,"cohort":p.cohort,"status":p.status,"reviewer":p.reviewer,"reason":p.reason})).collect::<Vec<_>>();
+        let pending_judges = self
+            .judges
+            .iter()
+            .filter(|(_, record)| record.verdict.is_none() && record.error.is_none())
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
         Ok(
-            json!({"environment":self.config.environment,"feature":self.config.feature,"release":self.config.release,"watermark":self.watermark,"current":current,"rolling":self.rolling,"boosts":self.boosts,"alerts":self.alerts,"proposals":proposals,"coverage":coverage}),
+            json!({"environment":self.config.environment,"feature":self.config.feature,"release":self.config.release,"watermark":self.watermark,"current":current,"rolling":self.rolling,"boosts":self.boosts,"alerts":self.alerts,"proposals":proposals,"coverage":coverage,"pending_judges":pending_judges}),
         )
     }
 }
